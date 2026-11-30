@@ -14,7 +14,7 @@ permissions:
 jobs:
   bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 355
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -23,6 +23,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
 
       - name: Install FFmpeg and Cloudflare Tunnel
         run: |
@@ -99,7 +100,7 @@ jobs:
               print("Android live endpoint published.")
           PY
 
-      - name: Run Telegram bot and combined stream server
+      - name: Run Telegram bot and combined stream server (self-restarting)
         shell: bash
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
@@ -107,9 +108,54 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           TV_ADMIN_IDS: ${{ secrets.TV_ADMIN_IDS }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           mkdir -p logs
-          python -u bot.py 2>&1 | tee -a logs/bot.log
+          rm -f /tmp/tunnel_dead
+
+          # Stop cleanly at 340 min (before GitHub's 6h hard kill) so the
+          # watchdog can start the next run immediately.
+          END=$((SECONDS + 20400))
+
+          # Tunnel monitor: if the public URL stays dead for ~2.5 min,
+          # end this run so a new one starts with a fresh tunnel.
+          (
+            sleep 90
+            fails=0
+            while true; do
+              if curl -fsS --max-time 15 "$STREAM_PUBLIC_BASE/health" >/dev/null 2>&1; then
+                fails=0
+              else
+                fails=$((fails + 1))
+                echo "[monitor] tunnel health check failed ($fails/5)"
+              fi
+              if [ "$fails" -ge 5 ]; then
+                echo "[monitor] tunnel is dead -> ending run for restart"
+                touch /tmp/tunnel_dead
+                pkill -f "python -u bot.py" || true
+                exit 0
+              fi
+              sleep 30
+            done
+          ) &
+          MON=$!
+
+          # Supervisor: if bot.py crashes, restart it in 5 seconds.
+          fast=0
+          while [ "$SECONDS" -lt "$END" ] && [ ! -f /tmp/tunnel_dead ]; do
+            t0=$SECONDS
+            timeout "$((END - SECONDS))" python -u bot.py 2>&1 | tee -a logs/bot.log
+            if [ $((SECONDS - t0)) -lt 20 ]; then fast=$((fast + 1)); else fast=0; fi
+            if [ "$fast" -ge 10 ]; then
+              echo "[supervisor] bot.py crashes immediately (10x) -> giving up"
+              kill "$MON" 2>/dev/null || true
+              exit 1
+            fi
+            echo "[supervisor] bot.py stopped, restarting in 5s..."
+            sleep 5
+          done
+          kill "$MON" 2>/dev/null || true
+          [ -f /tmp/tunnel_dead ] && exit 1
+          echo "Planned end of run; watchdog starts the next one."
 
       - name: Show tunnel diagnostics
         if: always()
