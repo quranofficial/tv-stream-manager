@@ -58,20 +58,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          FINISHED_RUN_ID: ${{ github.event.workflow_run.id }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
 
-          echo "Checking Telegram TV Bot runs..."
-          active="$(gh run list --repo "$GH_REPO" --workflow bot.yml --branch main --status in_progress --json databaseId --jq 'length')"
-          queued="$(gh run list --repo "$GH_REPO" --workflow bot.yml --branch main --status queued --json databaseId --jq 'length')"
+          # Right after a run ends, give GitHub a moment to mark it completed.
+          if [ "$EVENT" = "workflow_run" ]; then sleep 15; fi
 
-          echo "Active runs: $active"
-          echo "Queued runs: $queued"
+          # Ignore the run that just finished (avoids a race that skipped restarts).
+          filter="[.[] | select(.databaseId != ${FINISHED_RUN_ID:-0})] | length"
+          active="$(gh run list --repo "$GH_REPO" --workflow bot.yml --branch main --status in_progress --json databaseId --jq "$filter")"
+          queued="$(gh run list --repo "$GH_REPO" --workflow bot.yml --branch main --status queued --json databaseId --jq "$filter")"
+          echo "Active runs: $active | Queued runs: $queued"
 
           if [ "$active" -eq 0 ] && [ "$queued" -eq 0 ]; then
-            echo "Telegram TV Bot is not running. Starting it now..."
+            echo "Bot is not running. Starting it now..."
             gh workflow run bot.yml --ref main --repo "$GH_REPO"
-            echo "Restart request sent."
+            sleep 10
           else
-            echo "Telegram TV Bot is already active or queued. No duplicate run will be started."
+            echo "Bot already active or queued. No duplicate started."
           fi
