@@ -41,26 +41,73 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Start temporary public tunnel
+      - name: Start public stream tunnel
         shell: bash
+        env:
+          TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          FIXED_STREAM_URL: ${{ secrets.STREAM_PUBLIC_BASE }}
         run: |
           set -euo pipefail
-          cloudflared tunnel --url http://127.0.0.1:8080 --no-autoupdate \
-            --loglevel info > /tmp/cloudflared.log 2>&1 &
-          for i in $(seq 1 60); do
-            URL=$(grep -Eo 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' /tmp/cloudflared.log | head -n 1 || true)
-            if [ -n "$URL" ]; then
-              echo "STREAM_PUBLIC_BASE=$URL" >> "$GITHUB_ENV"
-              KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(24))')
-              echo "STREAM_ACCESS_KEY=$KEY" >> "$GITHUB_ENV"
-              echo "Temporary stream tunnel is ready."
-              exit 0
+
+          if [ -n "${TUNNEL_TOKEN:-}" ] && [ -n "${FIXED_STREAM_URL:-}" ]; then
+            echo "[tunnel] Starting configured named Cloudflare Tunnel"
+            STREAM_URL="$FIXED_STREAM_URL"
+            cloudflared tunnel --no-autoupdate run --token "$TUNNEL_TOKEN" \
+              > /tmp/cloudflared.log 2>&1 &
+            echo "$!" > /tmp/cloudflared.pid
+            for i in $(seq 1 60); do
+              if grep -q "Registered tunnel connection" /tmp/cloudflared.log; then break; fi
+              if ! kill -0 "$(cat /tmp/cloudflared.pid)" 2>/dev/null; then
+                echo "Named Cloudflare Tunnel exited before connecting."
+                tail -n 80 /tmp/cloudflared.log
+                exit 1
+              fi
+              sleep 2
+            done
+            if ! grep -q "Registered tunnel connection" /tmp/cloudflared.log; then
+              echo "Named Cloudflare Tunnel did not register a connection."
+              tail -n 80 /tmp/cloudflared.log
+              exit 1
             fi
-            sleep 2
-          done
-          echo "Cloudflare tunnel did not provide a public URL."
-          tail -n 80 /tmp/cloudflared.log
-          exit 1
+          else
+            echo "[tunnel] Named tunnel secrets missing; trying temporary Quick Tunnel."
+            STREAM_URL=""
+            for attempt in 1 2 3; do
+              : > /tmp/cloudflared.log
+              cloudflared tunnel --url http://127.0.0.1:8080 --no-autoupdate \
+                --loglevel info > /tmp/cloudflared.log 2>&1 &
+              CF_PID=$!
+              for i in $(seq 1 45); do
+                URL=$(grep -Eo 'https://[a-zA-Z0-9-]+\\.trycloudflare\\.com' /tmp/cloudflared.log | head -n 1 || true)
+                if [ -n "$URL" ]; then
+                  STREAM_URL="$URL"
+                  echo "$CF_PID" > /tmp/cloudflared.pid
+                  break
+                fi
+                if ! kill -0 "$CF_PID" 2>/dev/null; then break; fi
+                sleep 2
+              done
+              if [ -n "$STREAM_URL" ]; then break; fi
+              kill "$CF_PID" 2>/dev/null || true
+              wait "$CF_PID" 2>/dev/null || true
+              if grep -qE 'status 429|quick Tunnel provisioning failed' /tmp/cloudflared.log; then
+                echo "[tunnel] Cloudflare rate-limited Quick Tunnel (attempt $attempt/3)."
+              else
+                echo "[tunnel] Quick Tunnel attempt $attempt/3 did not become ready."
+              fi
+              tail -n 20 /tmp/cloudflared.log
+              if [ "$attempt" -lt 3 ]; then sleep $((attempt * 30)); fi
+            done
+            if [ -z "$STREAM_URL" ]; then
+              echo "::error::Quick Tunnel unavailable. Configure CLOUDFLARE_TUNNEL_TOKEN and STREAM_PUBLIC_BASE secrets for a stable named tunnel."
+              exit 1
+            fi
+          fi
+
+          echo "STREAM_PUBLIC_BASE=$STREAM_URL" >> "$GITHUB_ENV"
+          KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(24))')
+          echo "STREAM_ACCESS_KEY=$KEY" >> "$GITHUB_ENV"
+          echo "Public stream tunnel is ready."
 
       - name: Publish live stream connection for Android app
         env:
