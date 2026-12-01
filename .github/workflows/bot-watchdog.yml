@@ -14,6 +14,9 @@ on:
       - "source_urls.json"
   schedule:
     - cron: "*/15 * * * *"
+  workflow_run:
+    workflows: ["Telegram TV Bot"]
+    types: [completed]
   workflow_dispatch:
 
 # Serialize watchdog events so simultaneous completions/checks cannot launch duplicates.
@@ -50,15 +53,23 @@ jobs:
           ruby -e 'require "yaml"; ARGV.each { |f| YAML.load_file(f); puts "Valid YAML: #{f}" }' \
             .github/workflows/bot.yml .github/workflows/bot-watchdog.yml
 
-      - name: Check active and queued bot runs; restart only when absent
+      - name: Restart bot after completion or scheduled health check
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          BOT_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
 
-          # Scheduled checks avoid an immediate restart storm when the tunnel provider
-          # is rate-limiting temporary tunnels. A named tunnel is the stable solution.
+          # A successful bot run normally ends at planned runner rotation: restart
+          # immediately. If it failed (for example Cloudflare HTTP 429), cool down
+          # for 15 minutes before retrying to avoid hammering Quick Tunnel.
+          if [ "$EVENT_NAME" = "workflow_run" ] && [ "$BOT_CONCLUSION" != "success" ]; then
+            echo "Previous bot run concluded: $BOT_CONCLUSION. Cooling down 15 minutes."
+            sleep 900
+          fi
+
           active="$(gh run list --repo "$GH_REPO" --workflow bot.yml --branch main --status in_progress --json databaseId --jq "length")"
           queued="$(gh run list --repo "$GH_REPO" --workflow bot.yml --branch main --status queued --json databaseId --jq "length")"
           echo "Active runs: $active | Queued runs: $queued"
