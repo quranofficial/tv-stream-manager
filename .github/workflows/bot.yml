@@ -72,7 +72,10 @@ jobs:
           else
             echo "[tunnel] Named tunnel secrets missing; trying temporary Quick Tunnel."
             STREAM_URL=""
-            for attempt in 1 2 3; do
+            # Back off progressively on Cloudflare 429s instead of hammering
+            # Quick Tunnel provisioning. Total wait between retries is about 32 min.
+            backoff=(120 300 600 900)
+            for attempt in 1 2 3 4 5; do
               : > /tmp/cloudflared.log
               cloudflared tunnel --url http://127.0.0.1:8080 --no-autoupdate \
                 --loglevel info > /tmp/cloudflared.log 2>&1 &
@@ -91,12 +94,16 @@ jobs:
               kill "$CF_PID" 2>/dev/null || true
               wait "$CF_PID" 2>/dev/null || true
               if grep -qE 'status 429|quick Tunnel provisioning failed' /tmp/cloudflared.log; then
-                echo "[tunnel] Cloudflare rate-limited Quick Tunnel (attempt $attempt/3)."
+                echo "[tunnel] Cloudflare rate-limited Quick Tunnel (attempt $attempt/5)."
               else
-                echo "[tunnel] Quick Tunnel attempt $attempt/3 did not become ready."
+                echo "[tunnel] Quick Tunnel attempt $attempt/5 did not become ready."
               fi
               tail -n 20 /tmp/cloudflared.log
-              if [ "$attempt" -lt 3 ]; then sleep $((attempt * 30)); fi
+              if [ "$attempt" -lt 5 ]; then
+                delay="${backoff[$((attempt - 1))]}"
+                echo "[tunnel] Waiting ${delay}s before retry."
+                sleep "$delay"
+              fi
             done
             if [ -z "$STREAM_URL" ]; then
               echo "::error::Quick Tunnel unavailable. Configure CLOUDFLARE_TUNNEL_TOKEN and STREAM_PUBLIC_BASE secrets for a stable named tunnel."
