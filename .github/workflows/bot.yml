@@ -112,12 +112,11 @@ jobs:
           mkdir -p logs
           rm -f /tmp/tunnel_dead
 
-          # Stop cleanly at 340 min (before GitHub's 6h hard kill) so the
-          # watchdog can start the next run immediately.
+          # Rotate before the GitHub-hosted runner hard limit, but shut Python down
+          # gracefully so aiohttp/asyncio can close streams and child FFmpeg tasks.
           END=$((SECONDS + 20400))
 
-          # Tunnel monitor: if the public URL stays dead for ~2.5 min,
-          # end this run so a new one starts with a fresh tunnel.
+          # Watch the public tunnel. Signal the supervisor instead of pkilling Python.
           (
             sleep 90
             fails=0
@@ -129,9 +128,8 @@ jobs:
                 echo "[monitor] tunnel health check failed ($fails/5)"
               fi
               if [ "$fails" -ge 5 ]; then
-                echo "[monitor] tunnel is dead -> ending run for restart"
+                echo "[monitor] tunnel is dead -> requesting a clean restart"
                 touch /tmp/tunnel_dead
-                pkill -f "python -u bot.py" || true
                 exit 0
               fi
               sleep 30
@@ -139,23 +137,82 @@ jobs:
           ) &
           MON=$!
 
-          # Supervisor: if bot.py crashes, restart it in 5 seconds.
           fast=0
           while [ "$SECONDS" -lt "$END" ] && [ ! -f /tmp/tunnel_dead ]; do
             t0=$SECONDS
-            timeout "$((END - SECONDS))" python -u bot.py 2>&1 | tee -a logs/bot.log
-            if [ $((SECONDS - t0)) -lt 20 ]; then fast=$((fast + 1)); else fast=0; fi
+            python -u bot.py >> logs/bot.log 2>&1 &
+            BOT_PID=$!
+
+            # Poll without wrapping Python in GNU timeout (which killed it abruptly).
+            while true; do
+              STATE="$(ps -o stat= -p "$BOT_PID" 2>/dev/null | tr -d ' ' || true)"
+              if [ -z "$STATE" ] || [[ "$STATE" == Z* ]]; then
+                break
+              fi
+              if [ -f /tmp/tunnel_dead ] || [ "$SECONDS" -ge "$END" ]; then
+                break
+              fi
+              sleep 5
+            done
+
+            STATE="$(ps -o stat= -p "$BOT_PID" 2>/dev/null | tr -d ' ' || true)"
+            if [ -n "$STATE" ] && [[ "$STATE" != Z* ]]; then
+              if [ -f /tmp/tunnel_dead ]; then
+                echo "[supervisor] stopping bot because the tunnel is unhealthy"
+              else
+                echo "[supervisor] planned rotation; sending SIGTERM to bot"
+              fi
+              kill -TERM "$BOT_PID" 2>/dev/null || true
+
+              # Give python-telegram-bot/aiohttp time to close cleanly.
+              for i in $(seq 1 25); do
+                STATE="$(ps -o stat= -p "$BOT_PID" 2>/dev/null | tr -d ' ' || true)"
+                if [ -z "$STATE" ] || [[ "$STATE" == Z* ]]; then
+                  break
+                fi
+                sleep 1
+              done
+
+              STATE="$(ps -o stat= -p "$BOT_PID" 2>/dev/null | tr -d ' ' || true)"
+              if [ -n "$STATE" ] && [[ "$STATE" != Z* ]]; then
+                echo "[supervisor] graceful shutdown timed out; forcing process exit"
+                kill -KILL "$BOT_PID" 2>/dev/null || true
+              fi
+              wait "$BOT_PID" 2>/dev/null || true
+              break
+            fi
+
+            wait "$BOT_PID"
+            BOT_STATUS=$?
+            if [ "$BOT_STATUS" -eq 0 ]; then
+              echo "[supervisor] bot.py exited normally; restarting in 5s"
+            else
+              echo "[supervisor] bot.py exited with status $BOT_STATUS; restarting in 5s"
+            fi
+
+            if [ $((SECONDS - t0)) -lt 20 ]; then
+              fast=$((fast + 1))
+            else
+              fast=0
+            fi
             if [ "$fast" -ge 10 ]; then
-              echo "[supervisor] bot.py crashes immediately (10x) -> giving up"
+              echo "[supervisor] bot.py crashed immediately 10 times; stopping this run"
               kill "$MON" 2>/dev/null || true
               exit 1
             fi
-            echo "[supervisor] bot.py stopped, restarting in 5s..."
             sleep 5
           done
+
           kill "$MON" 2>/dev/null || true
-          [ -f /tmp/tunnel_dead ] && exit 1
-          echo "Planned end of run; watchdog starts the next one."
+          wait "$MON" 2>/dev/null || true
+
+          if [ -f /tmp/tunnel_dead ]; then
+            echo "[supervisor] tunnel failure detected; watchdog must launch a fresh run"
+            exit 1
+          fi
+
+          echo "[supervisor] planned rotation completed cleanly; watchdog should launch the next run"
+          exit 0
 
       - name: Show tunnel diagnostics
         if: always()
