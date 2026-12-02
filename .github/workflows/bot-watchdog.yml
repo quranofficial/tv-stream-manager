@@ -13,7 +13,7 @@ on:
       - "stream_modes.json"
       - "source_urls.json"
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/5 * * * *"
   workflow_run:
     workflows: ["Telegram TV Bot"]
     types: [completed]
@@ -64,10 +64,9 @@ jobs:
 
           # A successful bot run normally ends at planned runner rotation: restart
           # immediately. If it failed (for example Cloudflare HTTP 429), cool down
-          # for 15 minutes before retrying to avoid hammering Quick Tunnel.
+          # and scheduled checks retry failed runs without a long sleep.
           if [ "$EVENT_NAME" = "workflow_run" ] && [ "$BOT_CONCLUSION" != "success" ]; then
-            echo "Previous bot run concluded: $BOT_CONCLUSION. Cooling down 15 minutes."
-            sleep 900
+            echo "Previous bot run concluded: $BOT_CONCLUSION; checking restart."
           fi
 
           active="$(gh run list --repo "$GH_REPO" --workflow bot.yml --branch main --status in_progress --json databaseId --jq "length")"
