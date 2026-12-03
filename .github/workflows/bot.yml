@@ -9,6 +9,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  actions: write
   contents: write
 
 jobs:
@@ -285,3 +286,40 @@ jobs:
             /tmp/cloudflared.log
           if-no-files-found: ignore
           retention-days: 14
+
+  # Handoff is part of the bot workflow itself. It does not depend on cron.
+  # The current run is excluded from the active-run check, so the next run can
+  # be queued while this short handoff job finishes.
+  handoff:
+    needs: bot
+    if: always() && needs.bot.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Start the next bot run safely
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+          BOT_RESULT: ${{ needs.bot.result }}
+        run: |
+          set -euo pipefail
+
+          if [ "$BOT_RESULT" != "success" ]; then
+            echo "Previous bot run ended with: $BOT_RESULT"
+            echo "Waiting 5 minutes before retry to avoid hammering Cloudflare after failures."
+            sleep 300
+          else
+            echo "Planned bot rotation completed. Preparing immediate handoff."
+          fi
+
+          active_or_queued="$(gh run list --repo "$GH_REPO" --workflow bot.yml --branch main --limit 30 --json databaseId,status | jq --arg current "$CURRENT_RUN_ID" '[.[] | select((.databaseId | tostring) != $current) | select(.status == "in_progress" or .status == "queued")] | length')"
+
+          echo "Other active/queued bot runs: $active_or_queued"
+          if [ "$active_or_queued" -eq 0 ]; then
+            echo "Dispatching the next Telegram TV Bot run."
+            gh workflow run bot.yml --ref main --repo "$GH_REPO"
+          else
+            echo "Another bot run is already active or queued; skipping duplicate."
+          fi
+
