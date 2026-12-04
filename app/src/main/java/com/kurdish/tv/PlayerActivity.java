@@ -41,7 +41,8 @@ public class PlayerActivity extends Activity {
   private SeekBar volumeSeek, brightnessSeek;
   private Handler handler=new Handler(Looper.getMainLooper());
   private Runnable hideRunnable;
-  private String streamUrl, channelTitle, sourceApiUrl, relayUrl;
+  private String streamUrl, channelTitle, sourceApiUrl, relayUrl, fallbackUrl="";
+  private boolean fallbackAttempted=false;
   private boolean directAttempted=false, relayAttempted=false, runtimeRefreshAttempted=false;
   private String activePlaybackUrl="";
   private int networkRetryCount=0;
@@ -64,6 +65,7 @@ public class PlayerActivity extends Activity {
     if(channelTitle==null)channelTitle="Live TV";if(streamUrl==null)streamUrl="";
     sourceApiUrl=getIntent().getStringExtra("source_api_url");
     relayUrl=getIntent().getStringExtra("relay_url");
+    fallbackUrl=getIntent().getStringExtra("fallback_url");if(fallbackUrl==null)fallbackUrl="";
     runtimeBase=getIntent().getStringExtra("runtime_base");if(runtimeBase==null)runtimeBase="";
     runtimeKey=getIntent().getStringExtra("runtime_key");if(runtimeKey==null)runtimeKey="";
     currentChannelId=getIntent().getStringExtra("channel_id");if(currentChannelId==null)currentChannelId="";
@@ -113,7 +115,12 @@ public class PlayerActivity extends Activity {
     lockButton=control("🔓");LinearLayout.LayoutParams lk=lp(48,46);lk.leftMargin=dp(8);bottomPanel.addView(lockButton,lk);lockButton.setOnClickListener(v->{controlsLocked=!controlsLocked;lockButton.setText(controlsLocked?"🔒":"🔓");if(controlsLocked){extraPanel.setVisibility(View.GONE);topBar.setVisibility(View.GONE);bottomPanel.setVisibility(View.GONE);controlsVisible=false;}else showControls();});
     overlay.addView(bottomPanel,lp(-1,68));
     playerView.setOnClickListener(v->{if(controlsLocked){controlsLocked=false;lockButton.setText("🔓");showControls();}else toggleControls();});
-    setContentView(root);buildChannelDrawer(root);if(!relayUrl.isEmpty())playUrl(relayUrl);else refreshRuntime(()->playRelay("پەخش ئامادەیە"),true);showControls();
+    setContentView(root);buildChannelDrawer(root);
+    if(!fallbackUrl.isEmpty()&&!streamUrl.isEmpty())playUrl(streamUrl);
+    else if(!relayUrl.isEmpty())playUrl(relayUrl);
+    else if(!streamUrl.isEmpty())playUrl(streamUrl);
+    else refreshRuntime(()->playRelay("پەخش ئامادەیە"),true);
+    showControls();
   }
   private void buildChannelDrawer(FrameLayout root){
     drawerLayer=new FrameLayout(this);drawerLayer.setVisibility(View.GONE);
@@ -315,7 +322,18 @@ public class PlayerActivity extends Activity {
           else if(s==Player.STATE_ENDED){loading.setVisibility(View.GONE);stateText.setVisibility(View.GONE);}
         }
         @Override public void onPlayerError(PlaybackException e){
-          if(directAttempted&&!relayAttempted){playRelay("پەخشی ڕاستەوخۆ کار نەکرد؛ گۆڕین بۆ Relay");}
+          if(!fallbackAttempted&&!fallbackUrl.isEmpty()&&!activePlaybackUrl.equals(fallbackUrl)){
+            fallbackAttempted=true;directAttempted=true;
+            loading.setVisibility(View.VISIBLE);stateText.setVisibility(View.VISIBLE);
+            stateText.setText("سەرچاوەی سەرەکی کار نەکرد؛ تاقیکردنەوەی سێرڤەری دووەم...");
+            playDirect(fallbackUrl);
+          }
+          else if(fallbackAttempted&&activePlaybackUrl.equals(fallbackUrl)){
+            loading.setVisibility(View.GONE);stateText.setVisibility(View.VISIBLE);
+            stateText.setText("سەرچاوەی یەدەگیش کار نەکرد. دووبارە هەوڵبدە.");
+            showControls();
+          }
+          else if(directAttempted&&!relayAttempted){playRelay("پەخشی ڕاستەوخۆ کار نەکرد؛ گۆڕین بۆ Relay");}
           else if(isNetworkFailure(e)&&networkRetryCount<2){
             final String retryUrl=activePlaybackUrl;
             final int attempt=++networkRetryCount;
