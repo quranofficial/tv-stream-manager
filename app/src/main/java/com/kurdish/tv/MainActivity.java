@@ -26,6 +26,7 @@ public class MainActivity extends Activity {
   JSONArray channels=new JSONArray();
   JSONArray secondaryChannels=new JSONArray();
   int channelSource=0;
+  int secondarySortMode=0;
   SharedPreferences prefs;
   LinearLayout root, list;
   EditText search;
@@ -177,8 +178,14 @@ public class MainActivity extends Activity {
     search=new EditText(this);search.setSingleLine(true);search.setTextColor(WHITE);search.setTextDirection(View.TEXT_DIRECTION_RTL);search.setHintTextColor(MUTED);search.setHint("گەڕان بە ناوی کەناڵ...");search.setTextSize(14);search.setPadding(dp(14),dp(10),dp(14),dp(10));search.setBackground(strokeHome(CARD,0xff49305f,15));searchRow.addView(search,new LinearLayout.LayoutParams(0,dp(48),1));
     TextView go=label("⌕",27,ACCENT);go.setGravity(Gravity.CENTER);searchRow.addView(go,new LinearLayout.LayoutParams(dp(48),dp(48)));page.addView(searchRow);
     LinearLayout filters=new LinearLayout(this);filters.setOrientation(0);filters.setPadding(0,0,0,dp(12));
-    HorizontalScrollView hs=new HorizontalScrollView(this);hs.setHorizontalScrollBarEnabled(false);String[] genres={"هەمووی","News","Sports","Family","Islamic","Kids","Movies","Music","Documentary"};
-    for(String g:genres){TextView chip=label(g,12,g.equals(genreFilter)?BG:WHITE);chip.setGravity(Gravity.CENTER);chip.setPadding(dp(13),dp(9),dp(13),dp(9));chip.setBackground(shape(g.equals(genreFilter)?ACCENT:CARD,24));addRipple(chip,24);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,dp(38));cp.setMargins(0,0,dp(7),0);filters.addView(chip,cp);chip.setOnClickListener(v->{genreFilter=g;showHome();});}
+    HorizontalScrollView hs=new HorizontalScrollView(this);hs.setHorizontalScrollBarEnabled(false);
+    ArrayList<String> genres=new ArrayList<>();genres.add("هەمووی");
+    if(channelSource==1){
+      TreeSet<String> unique=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+      for(int n=0;n<secondaryChannels.length();n++){JSONObject item=secondaryChannels.optJSONObject(n);if(item!=null){String cat=channelGenre(item).trim();if(!cat.isEmpty()&&!cat.equalsIgnoreCase("Live"))unique.add(cat);}}
+      genres.addAll(unique);
+    }else{Collections.addAll(genres,"News","Sports","Family","Islamic","Kids","Movies","Music","Documentary");}
+    for(String g:genres){TextView chip=label(g,12,g.equalsIgnoreCase(genreFilter)?BG:WHITE);chip.setGravity(Gravity.CENTER);chip.setPadding(dp(13),dp(9),dp(13),dp(9));chip.setBackground(shape(g.equalsIgnoreCase(genreFilter)?ACCENT:CARD,24));addRipple(chip,24);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,dp(38));cp.setMargins(0,0,dp(7),0);filters.addView(chip,cp);chip.setOnClickListener(v->{genreFilter=g;showHome();});}
     hs.addView(filters);page.addView(hs);
     LinearLayout sourceTabs=new LinearLayout(this);sourceTabs.setGravity(Gravity.CENTER_VERTICAL);sourceTabs.setPadding(0,0,0,dp(12));
     TextView primaryTab=label(channelSource==0?"● سەرچاوەی سەرەکی":"سەرچاوەی سەرەکی",12,channelSource==0?WHITE:MUTED);
@@ -187,7 +194,9 @@ public class MainActivity extends Activity {
     sourceTabs.addView(primaryTab);LinearLayout.LayoutParams tabP=new LinearLayout.LayoutParams(-2,-2);tabP.leftMargin=dp(8);sourceTabs.addView(secondaryTab,tabP);page.addView(sourceTabs);
     primaryTab.setOnClickListener(v->{if(channelSource!=0){channelSource=0;showHome();}});
     secondaryTab.setOnClickListener(v->{if(channelSource!=1){channelSource=1;showHome();}});
-    LinearLayout section=new LinearLayout(this);section.setGravity(Gravity.CENTER_VERTICAL);TextView sec=label(onlyFav?"دڵخوازەکان":"کەناڵەکان",18,WHITE);sec.setTypeface(null,Typeface.BOLD);section.addView(sec,new LinearLayout.LayoutParams(0,-2,1));TextView favBtn=label(onlyFav?"★ هەموو":"☆ دڵخوازەکان",12,ACCENT);section.addView(favBtn);favBtn.setOnClickListener(v->{onlyFav=!onlyFav;showHome();});page.addView(section);
+    LinearLayout section=new LinearLayout(this);section.setGravity(Gravity.CENTER_VERTICAL);TextView sec=label(onlyFav?"دڵخوازەکان":"کەناڵەکان",18,WHITE);sec.setTypeface(null,Typeface.BOLD);section.addView(sec,new LinearLayout.LayoutParams(0,-2,1));
+    if(channelSource==1){String[] modes={"ڕیزبەندی API","ناو A–Z","پۆل"};TextView sort=label("↕ "+modes[secondarySortMode%3],11,WHITE);sort.setPadding(dp(9),dp(7),dp(9),dp(7));sort.setBackground(shape(CARD,18));section.addView(sort);sort.setOnClickListener(v->{secondarySortMode=(secondarySortMode+1)%3;renderChannels();});}
+    TextView favBtn=label(onlyFav?"★ هەموو":"☆ دڵخوازەکان",12,ACCENT);LinearLayout.LayoutParams favP=new LinearLayout.LayoutParams(-2,-2);favP.leftMargin=dp(10);section.addView(favBtn,favP);favBtn.setOnClickListener(v->{onlyFav=!onlyFav;showHome();});page.addView(section);
     list=new LinearLayout(this);list.setOrientation(1);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);page.addView(list,lp);
     Runnable filter=()->renderChannels();search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){renderChannels();}public void afterTextChanged(android.text.Editable e){}});
     renderChannels();
@@ -204,12 +213,18 @@ public class MainActivity extends Activity {
       JSONObject c=source.optJSONObject(i);if(c==null)continue;
       String id=channelSource==0?c.optString("id"):secondaryId(c),name=channelName(c),genre=channelGenre(c);
       if(onlyFav&&!fav.contains(channelSource==0?id:"smart:"+id))continue;
-      if(!genreFilter.equals("هەمووی")&&!genre.equalsIgnoreCase(genreFilter))continue;
-      if(!name.toLowerCase(Locale.ROOT).contains(q)&&!genre.toLowerCase(Locale.ROOT).contains(q))continue;
+      if(!genreFilter.equalsIgnoreCase("هەمووی")&&!genre.equalsIgnoreCase(genreFilter))continue;
+      String sourceName=channelSource==1?c.optString("sourceName",""):"";
+      String searchable=(name+" "+genre+" "+sourceName+" "+c.optString("title","")).toLowerCase(Locale.ROOT);
+      if(!searchable.contains(q))continue;
       visible.add(c);
     }
-    if(genreFilter.equalsIgnoreCase("Sports")){
-      Collections.sort(visible,(a,b)->Integer.compare(a.optInt(channelSource==0?"order":"sortOrder",999999),b.optInt(channelSource==0?"order":"sortOrder",999999)));
+    if(channelSource==1){
+      if(secondarySortMode==1)Collections.sort(visible,(a,b)->channelName(a).compareToIgnoreCase(channelName(b)));
+      else if(secondarySortMode==2)Collections.sort(visible,(a,b)->channelGenre(a).compareToIgnoreCase(channelGenre(b)));
+      else Collections.sort(visible,(a,b)->{int x=a.optInt("sortOrder",Integer.MAX_VALUE),y=b.optInt("sortOrder",Integer.MAX_VALUE);return Integer.compare(x,y);});
+    }else if(genreFilter.equalsIgnoreCase("Sports")){
+      Collections.sort(visible,(a,b)->Integer.compare(a.optInt("order",999999),b.optInt("order",999999)));
     }
     for(JSONObject c:visible){
       String id=channelSource==0?c.optString("id"):secondaryId(c),name=channelName(c),genre=channelGenre(c);
@@ -217,7 +232,9 @@ public class MainActivity extends Activity {
       LinearLayout card=new LinearLayout(this);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(dp(12),dp(10),dp(10),dp(10));card.setBackground(gradient(0xff211735,0xff120d20,20));addRipple(card,18);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,dp(88));cp.setMargins(0,0,0,dp(9));list.addView(card,cp);
       FrameLayout logoBox=new FrameLayout(this);logoBox.setBackground(shape(0xff34204f,16));TextView initials=label(name.isEmpty()?"TV":name.substring(0,Math.min(2,name.length())).toUpperCase(Locale.ROOT),18,ACCENT);initials.setGravity(Gravity.CENTER);logoBox.addView(initials,new FrameLayout.LayoutParams(-1,-1));card.addView(logoBox,new LinearLayout.LayoutParams(dp(58),dp(58)));
       String logo=c.optString("logo","");if(!logo.equals("null")&&!logo.isEmpty())loadLogo(logo,logoBox,initials);
-      LinearLayout info=new LinearLayout(this);info.setOrientation(1);info.setPadding(dp(12),0,dp(5),0);TextView nm=label(name,15,WHITE);nm.setTypeface(null,Typeface.BOLD);info.addView(nm);info.addView(label(genre+"  •  HD",11,MUTED));card.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+      LinearLayout info=new LinearLayout(this);info.setOrientation(1);info.setPadding(dp(12),0,dp(5),0);TextView nm=label(name,15,WHITE);nm.setTypeface(null,Typeface.BOLD);info.addView(nm);
+      String detail=genre;if(channelSource==1){String src=c.optString("sourceName","").trim();if(!src.isEmpty()&&!src.equals("null"))detail+="  •  "+src;}
+      info.addView(label(detail+"  •  HD",11,MUTED));card.addView(info,new LinearLayout.LayoutParams(0,-2,1));
       TextView star=label(fav.contains(favoriteKey)?"★":"☆",23,fav.contains(favoriteKey)?ACCENT:MUTED);star.setGravity(Gravity.CENTER);addRipple(star,12);card.addView(star,new LinearLayout.LayoutParams(dp(34),dp(48)));star.setOnClickListener(v->{if(!fav.add(favoriteKey))fav.remove(favoriteKey);prefs.edit().putStringSet("favorites",new HashSet<>(fav)).apply();renderChannels();});
       TextView play=label("▶",16,BG);play.setGravity(Gravity.CENTER);play.setBackground(shape(ACCENT,14));addRipple(play,14);card.addView(play,new LinearLayout.LayoutParams(dp(42),dp(42)));
       if(channelSource==0){play.setOnClickListener(v->playChannel(c));card.setOnClickListener(v->playChannel(c));}
@@ -226,8 +243,9 @@ public class MainActivity extends Activity {
     if(visible.isEmpty()){TextView empty=label(channelSource==1&&secondaryChannels.length()==0?"لیستی سێرڤەری دووەم بارنەکراوە؛ پەیوەندی بپشکنە":"هیچ کەناڵێک نەدۆزرایەوە",14,MUTED);empty.setGravity(Gravity.CENTER);list.addView(empty);}
   }
   String secondaryId(JSONObject c){String id=c.optString("sourceId","");if(id.isEmpty()||"null".equals(id))id=c.optString("id","");return id;}
-  String channelName(JSONObject c){String n=c.optString("name","");if(n.isEmpty()||"null".equals(n))n=c.optString("title","TV");return n;}
-  String channelGenre(JSONObject c){String g=c.optString("genre","");if(g.isEmpty()||"null".equals(g))g=c.optString("category","Live");return g;}
+  String channelName(JSONObject c){String n=c.optString("name","");if(n.isEmpty()||"null".equals(n))n=c.optString("title","");if(n.isEmpty()||"null".equals(n))n=c.optString("sourceName","TV");return n;}
+  String channelGenre(JSONObject c){String g=c.optString("category","");if(g.isEmpty()||"null".equals(g))g=c.optString("genre","Live");return g;}
+  String normalizeChannelName(String value){return value==null?"":value.trim().toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]","");}
   JSONArray parseSecondaryPayload(String raw)throws Exception{Object v=new JSONTokener(raw).nextValue();if(v instanceof JSONArray)return (JSONArray)v;if(v instanceof JSONObject){JSONObject o=(JSONObject)v;JSONArray a=o.optJSONArray("data");if(a==null)a=o.optJSONArray("channels");if(a!=null)return a;}throw new Exception("No channel array");}
   void loadSecondaryChannels(){
     String cached=prefs.getString("smart_api_channels","");if(!cached.isEmpty())try{secondaryChannels=new JSONArray(cached);}catch(Exception ignored){}
@@ -242,8 +260,11 @@ public class MainActivity extends Activity {
     }catch(Exception ignored){/* preserve last good cache */}finally{if(c!=null)c.disconnect();}}).start();
   }
   String findSecondaryUrl(String name){
-    String key=name==null?"":name.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+","");
-    for(int i=0;i<secondaryChannels.length();i++){JSONObject c=secondaryChannels.optJSONObject(i);if(c==null)continue;String n=channelName(c).trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+","");if(n.equals(key)){String u=c.optString("url","").trim();if(u.startsWith("http://")||u.startsWith("https://"))return u;}}
+    String key=normalizeChannelName(name);if(key.isEmpty())return "";
+    for(int i=0;i<secondaryChannels.length();i++){JSONObject c=secondaryChannels.optJSONObject(i);if(c==null)continue;
+      String n=normalizeChannelName(channelName(c)),t=normalizeChannelName(c.optString("title",""));
+      if(key.equals(n)||key.equals(t)){String u=c.optString("url","").trim();if(u.startsWith("http://")||u.startsWith("https://"))return u;}
+    }
     return "";
   }
   void playSecondaryChannel(JSONObject c){
