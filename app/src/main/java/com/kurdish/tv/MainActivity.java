@@ -192,8 +192,8 @@ public class MainActivity extends Activity {
     TextView secondaryTab=label((channelSource==1?"● ":"")+"سێرڤەری دووەم ("+secondaryChannels.length()+")",12,channelSource==1?WHITE:MUTED);
     for(TextView tab:new TextView[]{primaryTab,secondaryTab}){tab.setGravity(Gravity.CENTER);tab.setPadding(dp(14),dp(10),dp(14),dp(10));tab.setBackground(shape(0xff49305f,22));}
     sourceTabs.addView(primaryTab);LinearLayout.LayoutParams tabP=new LinearLayout.LayoutParams(-2,-2);tabP.leftMargin=dp(8);sourceTabs.addView(secondaryTab,tabP);page.addView(sourceTabs);
-    primaryTab.setOnClickListener(v->{if(channelSource!=0){channelSource=0;showHome();}});
-    secondaryTab.setOnClickListener(v->{if(channelSource!=1){channelSource=1;showHome();}});
+    primaryTab.setOnClickListener(v->{if(channelSource!=0){channelSource=0;genreFilter="هەمووی";showHome();}});
+    secondaryTab.setOnClickListener(v->{if(channelSource!=1){channelSource=1;genreFilter="هەمووی";showHome();}});
     LinearLayout section=new LinearLayout(this);section.setGravity(Gravity.CENTER_VERTICAL);TextView sec=label(onlyFav?"دڵخوازەکان":"کەناڵەکان",18,WHITE);sec.setTypeface(null,Typeface.BOLD);section.addView(sec,new LinearLayout.LayoutParams(0,-2,1));
     if(channelSource==1){String[] modes={"ڕیزبەندی API","ناو A–Z","پۆل"};TextView sort=label("↕ "+modes[secondarySortMode%3],11,WHITE);sort.setPadding(dp(9),dp(7),dp(9),dp(7));sort.setBackground(shape(CARD,18));section.addView(sort);sort.setOnClickListener(v->{secondarySortMode=(secondarySortMode+1)%3;renderChannels();});}
     TextView favBtn=label(onlyFav?"★ هەموو":"☆ دڵخوازەکان",12,ACCENT);LinearLayout.LayoutParams favP=new LinearLayout.LayoutParams(-2,-2);favP.leftMargin=dp(10);section.addView(favBtn,favP);favBtn.setOnClickListener(v->{onlyFav=!onlyFav;showHome();});page.addView(section);
