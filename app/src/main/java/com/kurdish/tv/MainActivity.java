@@ -269,7 +269,7 @@ public class MainActivity extends Activity {
   }
   void playSecondaryChannel(JSONObject c){
     String name=channelName(c),url=c.optString("url","").trim();if(!(url.startsWith("http://")||url.startsWith("https://"))){Toast.makeText(this,"لینکی پەخش بەردەست نییە",Toast.LENGTH_SHORT).show();return;}
-    Intent i=new Intent(this,PlayerActivity.class);i.putExtra("title",name);i.putExtra("url",url);i.putExtra("relay_url","");i.putExtra("source_api_url","");i.putExtra("channel_id",secondaryId(c));i.putExtra("channels_json",channels.toString());
+    Intent i=new Intent(this,PlayerActivity.class);i.putExtra("title",name);i.putExtra("url",url);i.putExtra("relay_url","");i.putExtra("source_api_url","");i.putExtra("channel_id",secondaryId(c));i.putExtra("channels_json",secondaryChannels.toString());i.putExtra("secondary_source",true);
     String base=prefs.getString("tv_runtime_base",""),key=prefs.getString("tv_runtime_key","");
     if(!base.isEmpty()&&!key.isEmpty())for(int n=0;n<channels.length();n++){JSONObject p=channels.optJSONObject(n);if(p!=null&&channelName(p).equalsIgnoreCase(name)){i.putExtra("fallback_url",base+"/stream/"+p.optString("id")+".ts?key="+key);break;}}
     startActivity(i);
