@@ -36,6 +36,7 @@ public class PlayerActivity extends Activity {
   private TextView drawerFavFilter;
   private boolean drawerFavoritesOnly=false;
   private JSONArray channelItems=new JSONArray();
+  private boolean secondarySource=false;
   private String runtimeBase="", runtimeKey="", currentChannelId="";
   private boolean drawerVisible=false;
   private SeekBar volumeSeek, brightnessSeek;
@@ -69,6 +70,7 @@ public class PlayerActivity extends Activity {
     runtimeBase=getIntent().getStringExtra("runtime_base");if(runtimeBase==null)runtimeBase="";
     runtimeKey=getIntent().getStringExtra("runtime_key");if(runtimeKey==null)runtimeKey="";
     currentChannelId=getIntent().getStringExtra("channel_id");if(currentChannelId==null)currentChannelId="";
+    secondarySource=getIntent().getBooleanExtra("secondary_source",false);
     try{channelItems=new JSONArray(getIntent().getStringExtra("channels_json"));}catch(Exception ignored){}
     if(relayUrl==null||relayUrl.isEmpty())relayUrl=streamUrl;
     getWindow().setStatusBarColor(Color.BLACK);getWindow().setNavigationBarColor(Color.BLACK);
@@ -151,8 +153,9 @@ public class PlayerActivity extends Activity {
     int shown=0;
     for(int i=0;i<channelItems.length();i++){
       JSONObject item=channelItems.optJSONObject(i);if(item==null)continue;
-      String id=item.optString("id"),name=item.optString("name","TV"),genre=item.optString("genre","Live");
-      if(drawerFavoritesOnly&&!favorites.contains(id))continue;
+      String id=channelItemId(item),name=channelItemName(item),genre=channelItemGenre(item);
+      String favoriteKey=secondarySource?"smart:"+id:id;
+      if(drawerFavoritesOnly&&!favorites.contains(favoriteKey))continue;
       if(!name.toLowerCase(java.util.Locale.ROOT).contains(query)&&!genre.toLowerCase(java.util.Locale.ROOT).contains(query))continue;
       shown++;
       LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(10),dp(5),dp(7),dp(5));
@@ -162,8 +165,8 @@ public class PlayerActivity extends Activity {
       TextView channelName=txt((id.equals(currentChannelId)?"●  ":"")+name,14,id.equals(currentChannelId)?ACCENT:WHITE);channelName.setGravity(Gravity.CENTER_VERTICAL);channelName.setTypeface(null,Typeface.BOLD);
       TextView channelGenre=txt(genre+"  •  LIVE",10,MUTED);channelGenre.setGravity(Gravity.CENTER_VERTICAL);
       info.addView(channelName);info.addView(channelGenre);row.addView(info,new LinearLayout.LayoutParams(0,-2,1));
-      TextView star=txt(favorites.contains(id)?"★":"☆",21,favorites.contains(id)?ACCENT:MUTED);row.addView(star,lp(40,44));
-      star.setOnClickListener(v->{java.util.Set<String> updated=new java.util.HashSet<>(getSharedPreferences("kurdish_tv",0).getStringSet("favorites",new java.util.HashSet<>()));if(!updated.add(id))updated.remove(id);getSharedPreferences("kurdish_tv",0).edit().putStringSet("favorites",updated).apply();renderChannelDrawer();});
+      TextView star=txt(favorites.contains(favoriteKey)?"★":"☆",21,favorites.contains(favoriteKey)?ACCENT:MUTED);row.addView(star,lp(40,44));
+      star.setOnClickListener(v->{java.util.Set<String> updated=new java.util.HashSet<>(getSharedPreferences("kurdish_tv",0).getStringSet("favorites",new java.util.HashSet<>()));if(!updated.add(favoriteKey))updated.remove(favoriteKey);getSharedPreferences("kurdish_tv",0).edit().putStringSet("favorites",updated).apply();renderChannelDrawer();});
       info.setOnClickListener(v->selectChannel(id,name));
       row.setOnClickListener(v->selectChannel(id,name));
     }
@@ -175,6 +178,9 @@ public class PlayerActivity extends Activity {
     if(drawerVisible){handler.removeCallbacks(hideRunnable);showControls();}
     else showControls();
   }
+  private String channelItemId(JSONObject item){String id=secondarySource?item.optString("sourceId",""):item.optString("id","");if(id.isEmpty()||"null".equals(id))id=item.optString("id","");return id;}
+  private String channelItemName(JSONObject item){String name=item.optString("name","");if(name.isEmpty()||"null".equals(name))name=item.optString("title","Live TV");return name;}
+  private String channelItemGenre(JSONObject item){String genre=item.optString("category","");if(genre.isEmpty()||"null".equals(genre))genre=item.optString("genre","Live");return genre;}
   private void selectChannel(String id,String name){
     if(id.equals(currentChannelId)){toggleChannelDrawer();return;}
     currentChannelId=id;channelTitle=name;
@@ -183,9 +189,15 @@ public class PlayerActivity extends Activity {
       LinearLayout titleBox=(LinearLayout)topBar.getChildAt(1);
       if(titleBox.getChildCount()>0&&titleBox.getChildAt(0) instanceof TextView)((TextView)titleBox.getChildAt(0)).setText(name);
     }
-    runtimeRefreshAttempted=false;relayAttempted=false;directAttempted=false;networkRetryCount=0;
+    runtimeRefreshAttempted=false;relayAttempted=false;directAttempted=false;fallbackAttempted=false;networkRetryCount=0;
     loading.setVisibility(View.VISIBLE);stateText.setVisibility(View.VISIBLE);
-    if(!runtimeBase.isEmpty()&&!runtimeKey.isEmpty()){
+    if(secondarySource){
+      JSONObject selected=null;
+      for(int n=0;n<channelItems.length();n++){JSONObject item=channelItems.optJSONObject(n);if(item!=null&&channelItemId(item).equals(id)){selected=item;break;}}
+      String direct=selected==null?"":selected.optString("url","").trim();
+      if(direct.startsWith("http://")||direct.startsWith("https://")){fallbackUrl="";playDirect(direct);}
+      else{loading.setVisibility(View.GONE);stateText.setText("لینکی پەخش بۆ ئەم کەناڵە نییە.");}
+    }else if(!runtimeBase.isEmpty()&&!runtimeKey.isEmpty()){
       relayUrl=runtimeBase+"/stream/"+id+".ts?key="+runtimeKey;
       sourceApiUrl=runtimeBase+"/source/"+id+"?key="+runtimeKey;
       playRelay("گۆڕینی کەناڵ بۆ "+name);
@@ -199,14 +211,11 @@ public class PlayerActivity extends Activity {
   private void tuneRelative(int direction){
     if(channelItems==null||channelItems.length()==0)return;
     int current=-1;
-    for(int i=0;i<channelItems.length();i++){
-      JSONObject item=channelItems.optJSONObject(i);
-      if(item!=null&&item.optString("id").equals(currentChannelId)){current=i;break;}
-    }
+    for(int i=0;i<channelItems.length();i++){JSONObject item=channelItems.optJSONObject(i);if(item!=null&&channelItemId(item).equals(currentChannelId)){current=i;break;}}
     if(current<0)current=0;
     int next=(current+direction+channelItems.length())%channelItems.length();
     JSONObject item=channelItems.optJSONObject(next);
-    if(item!=null)selectChannel(item.optString("id"),item.optString("name","Live TV"));
+    if(item!=null)selectChannel(channelItemId(item),channelItemName(item));
   }
   @Override public boolean onKeyDown(int keyCode,KeyEvent event){
     if(!drawerVisible){
