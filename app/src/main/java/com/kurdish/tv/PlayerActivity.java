@@ -72,7 +72,7 @@ public class PlayerActivity extends Activity {
     currentChannelId=getIntent().getStringExtra("channel_id");if(currentChannelId==null)currentChannelId="";
     secondarySource=getIntent().getBooleanExtra("secondary_source",false);
     try{channelItems=new JSONArray(getIntent().getStringExtra("channels_json"));}catch(Exception ignored){}
-    if(relayUrl==null||relayUrl.isEmpty())relayUrl=streamUrl;
+    if((relayUrl==null||relayUrl.isEmpty())&&!secondarySource)relayUrl=streamUrl;
     getWindow().setStatusBarColor(Color.BLACK);getWindow().setNavigationBarColor(Color.BLACK);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
@@ -192,6 +192,7 @@ public class PlayerActivity extends Activity {
     runtimeRefreshAttempted=false;relayAttempted=false;directAttempted=false;fallbackAttempted=false;networkRetryCount=0;
     loading.setVisibility(View.VISIBLE);stateText.setVisibility(View.VISIBLE);
     if(secondarySource){
+      relayUrl="";
       JSONObject selected=null;
       for(int n=0;n<channelItems.length();n++){JSONObject item=channelItems.optJSONObject(n);if(item!=null&&channelItemId(item).equals(id)){selected=item;break;}}
       String direct=selected==null?"":selected.optString("url","").trim();
