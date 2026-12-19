@@ -28,6 +28,7 @@ public class MainActivity extends Activity {
   int channelSource=0;
   int secondarySortMode=0;
   SharedPreferences prefs;
+  TvExperienceSettings experience;
   LinearLayout root, list;
   EditText search;
   String genreFilter="هەمووی";
@@ -46,7 +47,7 @@ public class MainActivity extends Activity {
   @Override public void onCreate(Bundle b){
     super.onCreate(b);
     getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(0);
-    prefs=getSharedPreferences("kurdish_tv",0);fav.addAll(prefs.getStringSet("favorites",new HashSet<>()));
+    prefs=getSharedPreferences("kurdish_tv",0);experience=new TvExperienceSettings(this);fav.addAll(prefs.getStringSet("favorites",new HashSet<>()));
     deviceId=prefs.getString("tv_device_id","");
     if(deviceId.isEmpty()){deviceId=UUID.randomUUID().toString();prefs.edit().putString("tv_device_id",deviceId).apply();}
     showLastCrash();
@@ -229,14 +230,21 @@ public class MainActivity extends Activity {
     for(JSONObject c:visible){
       String id=channelSource==0?c.optString("id"):secondaryId(c),name=channelName(c),genre=channelGenre(c);
       String favoriteKey=channelSource==0?id:"smart:"+id;
-      LinearLayout card=new LinearLayout(this);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(dp(12),dp(10),dp(10),dp(10));card.setBackground(gradient(0xff211735,0xff120d20,20));addRipple(card,18);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,dp(88));cp.setMargins(0,0,0,dp(9));list.addView(card,cp);
-      FrameLayout logoBox=new FrameLayout(this);logoBox.setBackground(shape(0xff34204f,16));TextView initials=label(name.isEmpty()?"TV":name.substring(0,Math.min(2,name.length())).toUpperCase(Locale.ROOT),18,ACCENT);initials.setGravity(Gravity.CENTER);logoBox.addView(initials,new FrameLayout.LayoutParams(-1,-1));card.addView(logoBox,new LinearLayout.LayoutParams(dp(58),dp(58)));
+      int style=experience.getListStyle(),surface=experience.getSurfaceColor(),accent=experience.getAccentColor();
+      LinearLayout card=new LinearLayout(this);card.setGravity(Gravity.CENTER_VERTICAL);
+      int rowHeight=(style==2||style==6)?dp(62):(style==3?dp(112):dp(88));
+      card.setPadding(dp(style==2?8:12),dp(8),dp(10),dp(8));
+      card.setBackground(style==1||style==7?gradient(surface,0xff120d20,20):shape(surface,style==6?8:20));
+      addRipple(card,18);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,rowHeight);cp.setMargins(0,0,0,dp(9));list.addView(card,cp);
+      FrameLayout logoBox=new FrameLayout(this);logoBox.setBackground(shape(0xff34204f,16));TextView initials=label(name.isEmpty()?"TV":name.substring(0,Math.min(2,name.length())).toUpperCase(Locale.ROOT),18,accent);initials.setGravity(Gravity.CENTER);logoBox.addView(initials,new FrameLayout.LayoutParams(-1,-1));card.addView(logoBox,new LinearLayout.LayoutParams(dp(58),dp(58)));
       String logo=c.optString("logo","");if(!logo.equals("null")&&!logo.isEmpty())loadLogo(logo,logoBox,initials);
-      LinearLayout info=new LinearLayout(this);info.setOrientation(1);info.setPadding(dp(12),0,dp(5),0);TextView nm=label(name,15,WHITE);nm.setTypeface(null,Typeface.BOLD);info.addView(nm);
+      LinearLayout info=new LinearLayout(this);info.setOrientation(1);info.setPadding(dp(12),0,dp(5),0);
+      TextView nm=label(name,style==2?14:15,WHITE);nm.setTypeface(null,Typeface.BOLD);info.addView(nm);
+      if(style==3){TextView quality=label("LIVE  •  HD  •  H.264",9,accent);info.addView(quality);}
       String detail=genre;if(channelSource==1){String src=c.optString("sourceName","").trim();if(!src.isEmpty()&&!src.equals("null"))detail+="  •  "+src;}
       info.addView(label(detail+"  •  HD",11,MUTED));card.addView(info,new LinearLayout.LayoutParams(0,-2,1));
       TextView star=label(fav.contains(favoriteKey)?"★":"☆",23,fav.contains(favoriteKey)?ACCENT:MUTED);star.setGravity(Gravity.CENTER);addRipple(star,12);card.addView(star,new LinearLayout.LayoutParams(dp(34),dp(48)));star.setOnClickListener(v->{if(!fav.add(favoriteKey))fav.remove(favoriteKey);prefs.edit().putStringSet("favorites",new HashSet<>(fav)).apply();renderChannels();});
-      TextView play=label("▶",16,BG);play.setGravity(Gravity.CENTER);play.setBackground(shape(ACCENT,14));addRipple(play,14);card.addView(play,new LinearLayout.LayoutParams(dp(42),dp(42)));
+      TextView play=label(style==5?"OK":"▶",style==5?11:16,BG);play.setGravity(Gravity.CENTER);play.setBackground(shape(accent,14));addRipple(play,14);card.addView(play,new LinearLayout.LayoutParams(dp(42),dp(42)));
       if(channelSource==0){play.setOnClickListener(v->playChannel(c));card.setOnClickListener(v->playChannel(c));}
       else{play.setOnClickListener(v->playSecondaryChannel(c));card.setOnClickListener(v->playSecondaryChannel(c));}
     }
@@ -296,10 +304,37 @@ public class MainActivity extends Activity {
     box.removeAllViews();box.addView(image,new FrameLayout.LayoutParams(-1,-1));
   }
   void relaySettings(){
-    new AlertDialog.Builder(this)
-      .setTitle("پەیوەندی بە ستریم")
-      .setMessage("ئەپەکە بە شێوەی ئۆتۆماتیکی نوێترین لینکی Live لە GitHub Actions وەردەگرێت. پێویست ناکات هیچ لینکێک بە دەستی دابنێیت.\n\nتکایە دڵنیابە Telegram Bot workflow چالاکە.")
-      .setPositiveButton("باشە",null).show();
+    String[] items={"٨ ستایلی لیستی کەناڵ","٨ ڕەنگی ڕووکار","٥ شێوەی Info Bar","٢ شێوەی Volume","زانیاری پەخشی Live"};
+    new AlertDialog.Builder(this).setTitle("ڕێکخستنەکانی Kurdish TV+")
+      .setItems(items,(dialog,which)->{
+        if(which==0)chooseListStyle();
+        else if(which==1)chooseColorTheme();
+        else if(which==2)chooseInfoBarStyle();
+        else if(which==3)chooseVolumeStyle();
+        else new AlertDialog.Builder(this).setTitle("پەخشی Live").setMessage("لینکی پەخش لە runtime.json و GitHub Actions وەردەگیرێت. لیستی کەناڵی پاشەکەوتکراو لە کاتی وەستانی سێرڤەر دەمێنێتەوە.").setPositiveButton("باشە",null).show();
+      }).show();
+  }
+  void chooseListStyle(){
+    new AlertDialog.Builder(this).setTitle("ستایلی لیستی کەناڵ")
+      .setSingleChoiceItems(TvExperienceSettings.LIST_STYLE_NAMES,experience.getListStyle(),(d,w)->{experience.setListStyle(w);d.dismiss();showHome();})
+      .setNegativeButton("داخستن",null).show();
+  }
+  void chooseColorTheme(){
+    new AlertDialog.Builder(this).setTitle("ڕەنگی ڕووکار")
+      .setSingleChoiceItems(TvExperienceSettings.COLOR_THEME_NAMES,experience.getColorTheme(),(d,w)->{experience.setColorTheme(w);d.dismiss();showHome();})
+      .setNegativeButton("داخستن",null).show();
+  }
+  void chooseInfoBarStyle(){
+    String[] names={"Classic broadcast","Wide translucent","Compact","Dual INFO","Color-key receiver"};
+    new AlertDialog.Builder(this).setTitle("شێوازی Info Bar")
+      .setSingleChoiceItems(names,experience.getInfoBarStyle(),(d,w)->{experience.setInfoBarStyle(w);d.dismiss();Toast.makeText(this,"شێوازی Info Bar پاشەکەوت کرا؛ پێویستی بە Player integration هەیە.",Toast.LENGTH_LONG).show();})
+      .setNegativeButton("داخستن",null).show();
+  }
+  void chooseVolumeStyle(){
+    String[] names={"Receiver horizontal","Compact vertical"};
+    new AlertDialog.Builder(this).setTitle("شێوازی Volume")
+      .setSingleChoiceItems(names,experience.getVolumeStyle(),(d,w)->{experience.setVolumeStyle(w);d.dismiss();Toast.makeText(this,"شێوازی Volume پاشەکەوت کرا.",Toast.LENGTH_SHORT).show();})
+      .setNegativeButton("داخستن",null).show();
   }
   void prefetchRuntime(){
     new Thread(()->{
