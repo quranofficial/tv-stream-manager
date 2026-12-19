@@ -87,8 +87,24 @@ public class PlayerActivity extends Activity {
     TextView back=control("‹");topBar.addView(back,lp(44,44));back.setOnClickListener(v->finish());
     LinearLayout titleBox=new LinearLayout(this);titleBox.setOrientation(1);titleBox.setPadding(dp(12),0,0,0);
     TextView title=txt(channelTitle,17,WHITE);title.setGravity(Gravity.CENTER_VERTICAL);title.setTypeface(null,Typeface.BOLD);
-    TextView sub=txt("KURDISH TV+  •  PREMIUM LIVE",9,0xffdfb5ff);sub.setGravity(Gravity.CENTER_VERTICAL);
-    titleBox.addView(title);titleBox.addView(sub);topBar.addView(titleBox,new LinearLayout.LayoutParams(0,-2,1));
+    android.content.SharedPreferences experiencePrefs=getSharedPreferences("tv_experience",0);
+    int infoStyle=experiencePrefs.getInt("info_bar_style",0);
+    int theme=experiencePrefs.getInt("color_theme",0);
+    int[] accents={0xffb12cff,0xff28a9ff,0xff20c997,0xffff5364,0xffffb52e,0xff69d8ed,0xffaab4c2,0xffe6bd55};
+    int[] surfaces={0xff171126,0xff10243a,0xff102b24,0xff32151d,0xff302313,0xff172b35,0xff202329,0xff292113};
+    int accent=accents[Math.max(0,Math.min(7,theme))];
+    int surface=surfaces[Math.max(0,Math.min(7,theme))];
+    TextView sub=txt("KURDISH TV+  •  PREMIUM LIVE",9,accent);sub.setGravity(Gravity.CENTER_VERTICAL);
+    String infoText=infoStyle==1?"LIVE  •  HD  •  H.264  •  AAC  •  SIGNAL":
+      infoStyle==2?"● LIVE  •  "+channelTitle:
+      infoStyle==3?"INFO  •  LIVE  •  "+channelTitle+"  •  INFO":
+      infoStyle==4?"● LIVE     ◀  OK  ▶     INFO":"LIVE  •  "+channelTitle+"  •  HD";
+    TextView broadcastInfo=txt(infoText,9,WHITE);broadcastInfo.setGravity(Gravity.CENTER_VERTICAL);
+    titleBox.addView(title);titleBox.addView(sub);
+    if(infoStyle!=0){titleBox.addView(broadcastInfo);}
+    topBar.setBackground(infoStyle==1||infoStyle==3?gradient(0xee172e4b,0xdd25133d,18):gradient(0xee0b0616,0x000b0616,0));
+    titleBox.setBackgroundColor(infoStyle==2?surface:Color.TRANSPARENT);
+    topBar.addView(titleBox,new LinearLayout.LayoutParams(0,-2,1));
     TextView channelsButton=control("☷");LinearLayout.LayoutParams chp=lp(48,44);chp.leftMargin=dp(8);topBar.addView(channelsButton,chp);channelsButton.setOnClickListener(v->toggleChannelDrawer());
     liveBadge=txt("●  LIVE",11,ACCENT);liveBadge.setPadding(dp(12),dp(8),dp(12),dp(8));liveBadge.setBackground(bg(0xdd38105a,24));topBar.addView(liveBadge);
     overlay.addView(topBar,lp(-1,62));
