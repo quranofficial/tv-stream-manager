@@ -1,5 +1,6 @@
 package com.kurdish.tv;
 
+import android.animation.ObjectAnimator;
 import android.app.*;
 import android.os.*;
 import android.content.*;
@@ -55,19 +56,26 @@ public class MainActivity extends Activity {
     loadSecondaryChannels();
   }
   void showSplash(){
-    LinearLayout page=new LinearLayout(this);page.setOrientation(1);page.setGravity(Gravity.CENTER);
-    page.setPadding(dp(28),dp(24),dp(28),dp(24));page.setBackground(gradient(0xff080713,0xff211039,0));
-    FrameLayout mark=new FrameLayout(this);mark.setBackground(gradient(0xff40136c,0xff160d2b,30));
+    FrameLayout page=new FrameLayout(this);
+    page.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff1b0b33,0xff0b1a3a}));
+    LinearLayout col=new LinearLayout(this);col.setOrientation(1);col.setGravity(Gravity.CENTER);
+    FrameLayout ring=new FrameLayout(this);
+    GradientDrawable rg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xffa23d96,0xff2b5fb3});rg.setCornerRadius(dp(36));rg.setStroke(dp(3),0xffffd21f);ring.setBackground(rg);
     ImageView logo=new ImageView(this);logo.setImageResource(com.kurdish.tv.R.drawable.ic_kurdish_tv_logo);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-    FrameLayout.LayoutParams logoP=new FrameLayout.LayoutParams(dp(92),dp(92),Gravity.CENTER);mark.addView(logo,logoP);
-    LinearLayout.LayoutParams markP=new LinearLayout.LayoutParams(dp(132),dp(132));markP.bottomMargin=dp(22);page.addView(mark,markP);
-    TextView brand=label("KURDISH TV+",27,WHITE);brand.setTypeface(null,Typeface.BOLD);brand.setGravity(Gravity.CENTER);page.addView(brand);
-    TextView sub=label("PREMIUM LIVE TELEVISION",10,0xffc7a1ef);sub.setGravity(Gravity.CENTER);sub.setLetterSpacing(.18f);
-    LinearLayout.LayoutParams subP=new LinearLayout.LayoutParams(-1,-2);subP.topMargin=dp(7);page.addView(sub,subP);
-    ProgressBar progress=new ProgressBar(this);progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(ACCENT));
-    LinearLayout.LayoutParams progressP=new LinearLayout.LayoutParams(dp(42),dp(42));progressP.topMargin=dp(30);page.addView(progress,progressP);
-    TextView status=label("ئامادەکردنی کەناڵەکان و پەیوەندی...",12,MUTED);status.setGravity(Gravity.CENTER);
-    LinearLayout.LayoutParams statusP=new LinearLayout.LayoutParams(-1,-2);statusP.topMargin=dp(12);page.addView(status,statusP);
+    ring.addView(logo,new FrameLayout.LayoutParams(dp(84),dp(84),Gravity.CENTER));
+    col.addView(ring,new LinearLayout.LayoutParams(dp(128),dp(128)));
+    TextView brand=label("Kurdish TV+",30,WHITE);brand.setTypeface(null,Typeface.BOLD);brand.setGravity(Gravity.CENTER);
+    LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-2,-2);bp.topMargin=dp(22);col.addView(brand,bp);
+    TextView sub=label("تەلەڤزیۆنی کوردی  •  پەخشی ڕاستەوخۆ",13,0xffc7b8ee);sub.setGravity(Gravity.CENTER);
+    LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-2,-2);sp.topMargin=dp(6);col.addView(sub,sp);
+    ProgressBar progress=new ProgressBar(this);progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(0xffffd21f));
+    LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(dp(34),dp(34));pp.topMargin=dp(34);col.addView(progress,pp);
+    TextView status=label("چاوەڕوان بە...",13,0xffd8d0f0);status.setGravity(Gravity.CENTER);
+    LinearLayout.LayoutParams stp=new LinearLayout.LayoutParams(-2,-2);stp.topMargin=dp(10);col.addView(status,stp);
+    page.addView(col,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER));
+    col.setAlpha(0f);col.animate().alpha(1f).setDuration(600).start();
+    ObjectAnimator ax=ObjectAnimator.ofFloat(ring,"scaleX",1f,1.07f);ObjectAnimator ay=ObjectAnimator.ofFloat(ring,"scaleY",1f,1.07f);
+    for(ObjectAnimator a:new ObjectAnimator[]{ax,ay}){a.setDuration(900);a.setRepeatCount(ObjectAnimator.INFINITE);a.setRepeatMode(ObjectAnimator.REVERSE);a.start();}
     setContentView(page);
   }
   void loadInitialState(){

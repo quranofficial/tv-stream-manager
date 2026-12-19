@@ -60,6 +60,17 @@ public class PlayerActivity extends Activity {
   static final ExecutorService LOGO_EXEC=Executors.newFixedThreadPool(3);
   static final LruCache<String,Bitmap> LOGO_CACHE=new LruCache<String,Bitmap>(6*1024*1024){@Override protected int sizeOf(String k,Bitmap v){return v.getByteCount();}};
 
+  static final String WAIT="چاوەڕوان بە...", NOSIG="سیگناڵ نییە";
+  static final HashMap<String,String> KU=new HashMap<>();
+  static{
+    String[][] m={{"news","هەواڵ"},{"sports","وەرزش"},{"sport","وەرزش"},{"sport news","هەواڵی وەرزشی"},{"sports news","هەواڵی وەرزشی"},{"family","خێزان"},{"islamic","ئیسلامی"},{"religious","ئایینی"},{"religion","ئایینی"},
+      {"kids","منداڵان"},{"children","منداڵان"},{"cartoon","کارتۆن"},{"cartoons","کارتۆن"},{"movies","فیلم"},{"movie","فیلم"},{"films","فیلم"},{"music","میوزیک"},{"documentary","بەڵگەفیلم"},{"documentaries","بەڵگەفیلم"},
+      {"entertainment","خۆشی و ئاهەنگ"},{"series","زنجیرە"},{"drama","دراما"},{"comedy","کۆمیدی"},{"general","گشتی"},{"live","ڕاستەوخۆ"},{"kurdish","کوردی"},{"arabic","عەرەبی"},{"turkish","تورکی"},{"persian","فارسی"},
+      {"english","ئینگلیزی"},{"culture","کلتووری"},{"lifestyle","شێوازی ژیان"},{"education","فێرکاری"},{"business","بازرگانی"},{"weather","کەشوهەوا"},{"radio","ڕادیۆ"},{"quran","قورئان"},{"other","تر"},{"local","ناوخۆیی"},
+      {"international","نێودەوڵەتی"},{"gaming","یاری"},{"health","تەندروستی"},{"cooking","چێشتلێنان"},{"travel","گەشت"},{"shopping","بازاڕ"},{"satellite","ئاسمانی"}};
+    for(String[] x:m)KU.put(x[0],x[1]);
+  }
+  static String kuGenre(String g){if(g==null)return "";String v=KU.get(g.trim().toLowerCase(Locale.ROOT));return v==null?g:v;}
   private final ArrayList<Ch> primary=new ArrayList<>(), secondaryList=new ArrayList<>(), shown=new ArrayList<>();
   private ArrayList<Ch> all=primary;
   private boolean showSecondary=false;
@@ -87,6 +98,8 @@ public class PlayerActivity extends Activity {
   private BarView sBar,qBar,fSBar,fQBar,volBar;
   private ProgressBar loading;
   private int panelW;
+  private View badgeScroll,row3,colorsRow;
+  private boolean compactOn=false;
 
   // ---------- state ----------
   private final Handler handler=new Handler(Looper.getMainLooper());
@@ -126,9 +139,9 @@ public class PlayerActivity extends Activity {
     super.onCreate(b);
     prefs=getSharedPreferences("kurdish_tv",0);
     theme=prefs.getInt("theme",0);listStyle=prefs.getInt("lstyle",1);volStyle=prefs.getInt("volStyle",0);bufMode=prefs.getInt("bufMode",1);
-    infoWithList=prefs.getBoolean("infoBoth",true);numColors=prefs.getBoolean("numColors",false);
+    infoWithList=prefs.getBoolean("infoBoth",false);numColors=prefs.getBoolean("numColors",false);
     fav=new HashSet<>(prefs.getStringSet("favorites",new HashSet<String>()));
-    hidden=new HashSet<>(prefs.getStringSet("hidden",new HashSet<String>()));
+    hidden=new HashSet<>();
     locked=new HashSet<>(prefs.getStringSet("locked",new HashSet<String>()));
     try{customNames=new JSONObject(prefs.getString("names","{}"));}catch(Exception ignored){}
     runtimeBase=prefs.getString("tv_runtime_base","");runtimeKey=prefs.getString("tv_runtime_key","");
@@ -145,8 +158,8 @@ public class PlayerActivity extends Activity {
     applyFilter();
     lastInteract=SystemClock.elapsedRealtime();
     Ch start=pickStart();
-    showList();showInfo(true);
-    if(start!=null)playChannel(start);
+    listVisible=false;listPanel.setVisibility(View.GONE);layoutInfo();
+    if(start!=null){playChannel(start);showCompact();}
     else{setNoSignal("هیچ کەناڵێک نەدۆزرایەوە");}
     refreshRuntime(null,false);
   }
@@ -235,22 +248,20 @@ public class PlayerActivity extends Activity {
     root.addView(playerView,new FrameLayout.LayoutParams(-1,-1));
     final GestureDetector gd=new GestureDetector(this,new GestureDetector.SimpleOnGestureListener(){
       @Override public boolean onDown(MotionEvent e){return true;}
-      @Override public boolean onSingleTapConfirmed(MotionEvent e){if(listVisible)hideList();else{showList();showInfo(true);}return true;}
+      @Override public boolean onSingleTapConfirmed(MotionEvent e){if(listVisible)hideList();else showList();return true;}
       @Override public boolean onFling(MotionEvent a,MotionEvent b,float vx,float vy){
         if(a==null||b==null)return false;float dy=b.getY()-a.getY(),dx=b.getX()-a.getX();
         if(Math.abs(dy)>dp(80)&&Math.abs(dy)>Math.abs(dx)*1.5f){tune(dy<0?1:-1);return true;}return false;}
     });
     playerView.setOnTouchListener((v,ev)->{gd.onTouchEvent(ev);return true;});
 
-    kuMark=tv("KU",11,0xccffffff);kuMark.setTypeface(Typeface.DEFAULT_BOLD);kuMark.setGravity(Gravity.CENTER);kuMark.setBackground(stroke(0x66000000,0x88ffffff,6));
-    FrameLayout.LayoutParams kp=new FrameLayout.LayoutParams(dp(30),dp(22),Gravity.TOP|Gravity.RIGHT);kp.setMargins(0,dp(10),dp(12),0);root.addView(kuMark,kp);
 
     buildStateBox();buildListPanel();buildInfoBar();buildOverlays();
     setContentView(root);
   }
   private void buildStateBox(){
     stateBox=new LinearLayout(this);stateBox.setOrientation(1);stateBox.setGravity(Gravity.CENTER);stateBox.setBackground(bg(0xaa000000,16));stateBox.setPadding(dp(26),dp(16),dp(26),dp(16));
-    stateTitle=tv("TUNING",20,0xffffffff);stateTitle.setTypeface(Typeface.DEFAULT_BOLD);stateTitle.setGravity(Gravity.CENTER);stateBox.addView(stateTitle);
+    stateTitle=tv(WAIT,20,0xffffffff);stateTitle.setTypeface(Typeface.DEFAULT_BOLD);stateTitle.setGravity(Gravity.CENTER);stateBox.addView(stateTitle);
     loading=new ProgressBar(this);stateBox.addView(loading,lp(36,36));
     stateText=tv("",12,0xffd8d8e8);stateText.setGravity(Gravity.CENTER);stateText.setPadding(0,dp(6),0,0);stateBox.addView(stateText);
     FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER);root.addView(stateBox,p);
@@ -285,7 +296,7 @@ public class PlayerActivity extends Activity {
     LinearLayout sq=new LinearLayout(this);sq.setGravity(Gravity.CENTER_VERTICAL);sq.addView(tv("S",11,0xffffffff),lp(16,14));
     fSBar=new BarView(this,0xffffd21f);LinearLayout.LayoutParams b1=new LinearLayout.LayoutParams(0,dp(6),1);b1.rightMargin=dp(8);sq.addView(fSBar,b1);
     sq.addView(tv("Q",11,0xffffffff),lp(16,14));fQBar=new BarView(this,0xff22c55e);sq.addView(fQBar,new LinearLayout.LayoutParams(0,dp(6),1));listPanel.addView(sq);
-    TextView legend=tv("● دڵخواز   ● دەنگ   ● سێرڤەر   ● پۆل",9,0xccffffff);legend.setPadding(dp(4),dp(5),0,0);
+    TextView legend=tv("● دڵخواز   ● قەبارە   ● سێرڤەر   ● پۆل",9,0xccffffff);legend.setPadding(dp(4),dp(5),0,0);
     SpannableStringBuilder sb=new SpannableStringBuilder(legend.getText());int[] cols={0xffef4444,0xff22c55e,0xfffacc15,0xff3b82f6};int idx=0;
     for(int i=0;i<4;i++){idx=sb.toString().indexOf("●",idx);if(idx<0)break;sb.setSpan(new android.text.style.ForegroundColorSpan(cols[i]),idx,idx+1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);idx++;}
     legend.setText(sb);listPanel.addView(legend);
@@ -315,7 +326,7 @@ public class PlayerActivity extends Activity {
     bSD=badge("SD");bHD=badge("HD");bFHD=badge("FHD");b4K=badge("4K");bH264=badge("H.264");bH265=badge("H.265");bHDR=badge("HDR");bFps=badge("fps");bAAC=badge("AAC");bDolby=badge("Dolby");b51=badge("5.1");
     TextView[] bs={bSD,bHD,bFHD,b4K,bH264,bH265,bHDR,bFps,bAAC,bDolby,b51};
     for(TextView t:bs){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.rightMargin=dp(4);bl.addView(t,p);}
-    hs.addView(bl);LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(-1,-2);hp.topMargin=dp(4);mid.addView(hs,hp);
+    hs.addView(bl);badgeScroll=hs;LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(-1,-2);hp.topMargin=dp(4);mid.addView(hs,hp);
     LinearLayout l3=new LinearLayout(this);l3.setGravity(Gravity.CENTER_VERTICAL);l3.setPadding(0,dp(4),0,0);
     langView=tv("",11,0xffeeeeff);l3.addView(langView,new LinearLayout.LayoutParams(0,-2,1));
     wifiView=tv("",11,0xffeeeeff);l3.addView(wifiView);
@@ -323,20 +334,20 @@ public class PlayerActivity extends Activity {
     sBar=new BarView(this,0xffffd21f);LinearLayout.LayoutParams sbp=lp(46,6);sbp.leftMargin=dp(4);l3.addView(sBar,sbp);
     TextView q1=tv("Q",11,0xffffffff);LinearLayout.LayoutParams q1p=lp(-2,-2);q1p.leftMargin=dp(8);l3.addView(q1,q1p);
     qBar=new BarView(this,0xff22c55e);LinearLayout.LayoutParams qbp=lp(46,6);qbp.leftMargin=dp(4);l3.addView(qBar,qbp);
-    mid.addView(l3);main.addView(mid,new LinearLayout.LayoutParams(0,-2,1));
+    mid.addView(l3);row3=l3;main.addView(mid,new LinearLayout.LayoutParams(0,-2,1));
     LinearLayout right=new LinearLayout(this);right.setOrientation(1);right.setGravity(Gravity.CENTER_HORIZONTAL);right.setPadding(dp(8),0,0,0);
     clockView=tv("",20,0xffffffff);clockView.setTypeface(Typeface.DEFAULT_BOLD);right.addView(clockView);dateView=tv("",10,0xffeeeeff);right.addView(dateView);
     main.addView(right,lp(-2,-2));
     infoBar.addView(main);
     extraLine=tv("",10,0xffeeeeff);extraLine.setPadding(0,dp(5),0,0);extraLine.setVisibility(View.GONE);infoBar.addView(extraLine);
     LinearLayout colors=new LinearLayout(this);colors.setGravity(Gravity.CENTER);colors.setPadding(0,dp(6),0,0);
-    String[] cl={"دڵخواز","دەنگ","سێرڤەر","پۆل"};int[] cc={0xffef4444,0xff22c55e,0xfffacc15,0xff3b82f6};
+    String[] cl={"دڵخواز","قەبارە","سێرڤەر","پۆل"};int[] cc={0xffef4444,0xff22c55e,0xfffacc15,0xff3b82f6};
     for(int i=0;i<4;i++){
       final int k=i;TextView t=tv("●  "+cl[i],11,0xffffffff);t.setGravity(Gravity.CENTER);t.setPadding(dp(10),dp(3),dp(10),dp(3));t.setBackground(bg(0x33000000,12));t.setClickable(true);
       SpannableStringBuilder sb=new SpannableStringBuilder(t.getText());sb.setSpan(new android.text.style.ForegroundColorSpan(cc[i]),0,1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);t.setText(sb);
       t.setOnClickListener(v->colorAction(k));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=dp(3);p.rightMargin=dp(3);colors.addView(t,p);
     }
-    infoBar.addView(colors);
+    infoBar.addView(colors);colorsRow=colors;
     FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);ip.setMargins(dp(10),0,dp(10),dp(10));root.addView(infoBar,ip);
     infoBar.setVisibility(View.GONE);
   }
@@ -376,8 +387,8 @@ public class PlayerActivity extends Activity {
       if(c.hd){int s=sb.length();sb.append(" HD");sb.setSpan(new SuperscriptSpan(),s,sb.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);sb.setSpan(new RelativeSizeSpan(.65f),s,sb.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);}
       TextView name=tv("",15,0xffffffff);name.setText(sb);name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);if(cur)name.setTypeface(Typeface.DEFAULT_BOLD);
       row.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-      boolean isLocked=locked.contains(c.key()),isFav=fav.contains(c.key());
-      TextView badge=tv(isLocked?"🔒":(isFav?"★":"☆"),12,isFav?accent():0xffffffff);badge.setGravity(Gravity.CENTER);badge.setBackground(stroke(0x22ffffff,0x88ffffff,12));
+      boolean isFav=fav.contains(c.key());
+      TextView badge=tv(isFav?"★":"☆",12,isFav?accent():0xffffffff);badge.setGravity(Gravity.CENTER);badge.setBackground(stroke(0x22ffffff,0x88ffffff,12));
       row.addView(badge,lp(24,24));
       return row;
     }
@@ -391,7 +402,7 @@ public class PlayerActivity extends Activity {
   }
 
   // ================= filtering / list state =================
-  private String catLabel(){return catFilter.isEmpty()?"هەموو کەناڵەکان":(catFilter.equals("★")?"دڵخوازەکان":catFilter);}
+  private String catLabel(){return catFilter.isEmpty()?"هەموو کەناڵەکان":(catFilter.equals("★")?"دڵخوازەکان":kuGenre(catFilter));}
   private void applyFilter(){
     String q=search==null?"":search.getText().toString().trim().toLowerCase(Locale.ROOT);
     shown.clear();
@@ -410,14 +421,13 @@ public class PlayerActivity extends Activity {
   private void updateFooter(int pos){if(footerText!=null)footerText.setText(catLabel()+"  |  "+(shown.isEmpty()?0:Math.min(pos+1,shown.size()))+"/"+shown.size());}
   private void showList(){
     listVisible=true;listPanel.setVisibility(View.VISIBLE);layoutInfo();
-    if(!infoWithList)infoBar.setVisibility(View.GONE);else if(current!=null){infoBar.setVisibility(View.VISIBLE);infoVisible=true;}
+    if(!infoWithList){infoBar.setVisibility(View.GONE);infoVisible=false;}else if(current!=null){applyCompact(false);infoBar.setVisibility(View.VISIBLE);infoVisible=true;infoHideAt=Long.MAX_VALUE;}
     int idx=indexInShown(current);if(idx>=0)listView.setSelection(idx);
     listView.requestFocus();
   }
   private void hideList(){
     listVisible=false;listPanel.setVisibility(View.GONE);layoutInfo();
     InputMethodManager imm=(InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);if(imm!=null)imm.hideSoftInputFromWindow(root.getWindowToken(),0);
-    showInfo(true);
   }
   private void layoutInfo(){
     FrameLayout.LayoutParams ip=(FrameLayout.LayoutParams)infoBar.getLayoutParams();
@@ -425,14 +435,26 @@ public class PlayerActivity extends Activity {
   }
   private void showInfo(boolean autoHide){
     if(current==null)return;
+    applyCompact(false);
     infoBar.setVisibility(View.VISIBLE);infoVisible=true;if(infoState==0)infoState=1;
     extraLine.setVisibility(infoState==2?View.VISIBLE:View.GONE);
     infoHideAt=autoHide&&!(listVisible&&infoWithList)?SystemClock.elapsedRealtime()+7000:Long.MAX_VALUE;
     updateInfoBar();
   }
+  private void showCompact(){
+    if(current==null||listVisible)return;
+    applyCompact(true);
+    infoBar.setVisibility(View.VISIBLE);infoVisible=true;infoState=0;
+    infoHideAt=SystemClock.elapsedRealtime()+3000;updateInfoBar();
+  }
+  private void applyCompact(boolean c){
+    compactOn=c;int v=c?View.GONE:View.VISIBLE;
+    badgeScroll.setVisibility(v);row3.setVisibility(v);colorsRow.setVisibility(v);upDown.setVisibility(v);
+    if(c)extraLine.setVisibility(View.GONE);
+  }
   private void hideInfo(){infoBar.setVisibility(View.GONE);infoVisible=false;infoState=0;}
   private void onInfoKey(){
-    if(!infoVisible||infoBar.getVisibility()!=View.VISIBLE){infoState=1;showInfo(true);}
+    if(!infoVisible||compactOn||infoBar.getVisibility()!=View.VISIBLE){infoState=1;showInfo(true);}
     else if(infoState==1){infoState=2;showInfo(true);}
     else hideInfo();
   }
@@ -443,12 +465,12 @@ public class PlayerActivity extends Activity {
     upDown.setText("▲"+fmt2(up)+"  ▼"+fmt2(dn));
     SpannableStringBuilder sb=new SpannableStringBuilder(c.name);
     if(c.hd){int s=sb.length();sb.append(" HD");sb.setSpan(new SuperscriptSpan(),s,sb.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);sb.setSpan(new RelativeSizeSpan(.6f),s,sb.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);}
-    nameView.setText(sb);langView.setText(c.genre+"  •  "+(c.secondary?"Server 2":"Server 1"));
+    nameView.setText(sb);langView.setText(kuGenre(c.genre)+"  •  "+(c.secondary?"سێرڤەری ٢":"سێرڤەری ١"));
     logoView.setImageDrawable(null);loadLogo(c.logo,logoView);
   }
   private void colorAction(int i){
     if(i==0){catFilter=catFilter.equals("★")?"":"★";applyFilter();showList();toast(catFilter.isEmpty()?"هەموو کەناڵەکان":"تەنها دڵخوازەکان");}
-    else if(i==1)trackMenu();
+    else if(i==1)cycleZoom();
     else if(i==2)toggleSource();
     else categoryDialog();
   }
@@ -462,7 +484,7 @@ public class PlayerActivity extends Activity {
     TreeMap<String,Integer> counts=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);int favN=0,total=0;
     for(Ch c:all){if(hidden.contains(c.key()))continue;total++;if(fav.contains(c.key()))favN++;Integer n=counts.get(c.genre);counts.put(c.genre,n==null?1:n+1);}
     keys.add("");names.add("هەمووی  ("+total+")");keys.add("★");names.add("★ دڵخوازەکان  ("+favN+")");
-    for(Map.Entry<String,Integer> e:counts.entrySet()){keys.add(e.getKey());names.add(e.getKey()+"  ("+e.getValue()+")");}
+    for(Map.Entry<String,Integer> e:counts.entrySet()){keys.add(e.getKey());names.add(kuGenre(e.getKey())+"  ("+e.getValue()+")");}
     int checked=Math.max(0,keys.indexOf(catFilter));
     new AlertDialog.Builder(this).setTitle("پۆلەکان").setSingleChoiceItems(names.toArray(new String[0]),checked,(d,w)->{d.dismiss();catFilter=keys.get(w);applyFilter();showList();}).setNegativeButton("داخستن",null).show();
   }
@@ -479,16 +501,13 @@ public class PlayerActivity extends Activity {
   private void saveSets(){prefs.edit().putStringSet("favorites",new HashSet<>(fav)).putStringSet("hidden",new HashSet<>(hidden)).putStringSet("locked",new HashSet<>(locked)).putString("names",customNames.toString()).apply();}
   private void rowMenu(final Ch c){
     final String k=c.key();
-    String[] items={fav.contains(k)?"★ لابردن لە دڵخوازەکان":"☆ زیادکردن بۆ دڵخوازەکان",locked.contains(k)?"🔓 کردنەوەی قفڵ":"🔒 قفڵکردن بە PIN","✎ ناوگۆڕین","🙈 شاردنەوەی کەناڵ"};
+    String[] items={fav.contains(k)?"★ لابردن لە دڵخوازەکان":"☆ زیادکردن بۆ دڵخوازەکان","✎ ناوگۆڕین"};
     new AlertDialog.Builder(this).setTitle(c.name).setItems(items,(d,w)->{
       if(w==0){if(!fav.add(k))fav.remove(k);saveSets();applyFilter();}
-      else if(w==1){
-        if(prefs.getString("pin","").isEmpty()){toast("سەرەتا لە ڕێکخستنەکان PIN دابنێ");return;}
-        if(!locked.add(k)){locked.remove(k);unlocked.remove(k);}saveSets();applyFilter();}
-      else if(w==2){
+      else{
         final EditText e=new EditText(this);e.setText(c.name);e.setSelectAllOnFocus(true);e.setSingleLine(true);
-        new AlertDialog.Builder(this).setTitle("ناوی نوێ").setView(e).setPositiveButton("پاشەکەوت",(dd,ww)->{String n=e.getText().toString().trim();if(n.isEmpty())return;c.name=n;try{customNames.put(k,n);}catch(Exception ignored){}saveSets();applyFilter();updateInfoBar();}).setNegativeButton("پاشگەزبوونەوە",null).show();}
-      else if(w==3){hidden.add(k);saveSets();applyFilter();toast("شاردرایەوە. لە ڕێکخستنەکان دەیگەڕێنیتەوە");}
+        new AlertDialog.Builder(this).setTitle("ناوی نوێ").setView(e).setPositiveButton("پاشەکەوت",(dd,ww)->{String n=e.getText().toString().trim();if(n.isEmpty())return;c.name=n;try{customNames.put(k,n);}catch(Exception ignored){}saveSets();applyFilter();updateInfoBar();}).setNegativeButton("پاشگەزبوونەوە",null).show();
+      }
     }).show();
   }
   private void askPin(String title,final StrCb cb){
@@ -501,62 +520,26 @@ public class PlayerActivity extends Activity {
     new AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(items,checked,(d,w)->{d.dismiss();cb.run(w);}).setNegativeButton("داخستن",null).show();
   }
   private void openSettings(){
-    String[] items={"🎨 ڕەنگی ڕووکار","☰ ستایلی لیستی کەناڵ","▭ Info Bar لەگەڵ لیست: "+(infoWithList?"بەڵێ":"نەخێر"),"🔊 شێوەی Volume","①–④ ژمارەکان وەک دوگمە ڕەنگییەکان: "+(numColors?"چالاک":"ناچالاک"),
-      "⏱ Buffer","🔒 قفڵی PIN","🔍 Zoom","🎧 دەنگ و ژێرنووس","📡 Signal Information","ℹ System Info","🙈 گەڕاندنەوەی کەناڵە شاردراوەکان","⚑ ڕاپۆرتی کێشە"};
+    String[] items={"🎨 ڕەنگی ڕووکار","☰ ستایلی لیستی کەناڵ","▭ Info Bar لەگەڵ لیست: "+(infoWithList?"بەڵێ":"نەخێر"),"🔊 شێوەی دەنگ (Volume)","①–④ ژمارەکان وەک دوگمە ڕەنگییەکان: "+(numColors?"چالاک":"ناچالاک"),
+      "⏱ بارکردنی پەخش","🔍 قەبارەی وێنە","📡 زانیاری سیگناڵ","ℹ زانیاری سیستەم","⚑ ڕاپۆرتی کێشە"};
     new AlertDialog.Builder(this).setTitle("ڕێکخستنەکان").setItems(items,(d,w)->{
       switch(w){
         case 0:choose("ڕەنگی ڕووکار",THEME_NAMES,theme,i->{theme=i;prefs.edit().putInt("theme",i).apply();applyTheme();});break;
         case 1:choose("ستایلی لیست",LSTYLE_NAMES,listStyle,i->{listStyle=i;prefs.edit().putInt("lstyle",i).apply();adapter.notifyDataSetChanged();});break;
         case 2:infoWithList=!infoWithList;prefs.edit().putBoolean("infoBoth",infoWithList).apply();if(listVisible)showList();toast(infoWithList?"Info Bar لەگەڵ لیست":"Info Bar بە جیا");break;
-        case 3:choose("شێوەی Volume",new String[]{"هێڵ (Bar)","ژمارەی گەورە"},volStyle,i->{volStyle=i;prefs.edit().putInt("volStyle",i).apply();showVolume();});break;
+        case 3:choose("شێوەی دەنگ",new String[]{"هێڵ","ژمارەی گەورە"},volStyle,i->{volStyle=i;prefs.edit().putInt("volStyle",i).apply();showVolume();});break;
         case 4:numColors=!numColors;prefs.edit().putBoolean("numColors",numColors).apply();toast(numColors?"١ سوور، ٢ سەوز، ٣ زەرد، ٤ شین":"ژمارەکان بۆ گۆڕینی کەناڵن");break;
-        case 5:choose("Buffer",new String[]{"کەم (خێراتر)","ئاسایی","زۆر (جێگیرتر)"},bufMode,i->{bufMode=i;prefs.edit().putInt("bufMode",i).apply();stopPlaybackCompletely();playbackStopped=false;handler.removeCallbacks(ticker);handler.post(ticker);if(current!=null)playChannel(current);});break;
-        case 6:pinSettings();break;
-        case 7:cycleZoom();break;
-        case 8:trackMenu();break;
-        case 9:signalInfo();break;
-        case 10:systemInfo();break;
-        case 11:hidden.clear();saveSets();applyFilter();toast("کەناڵە شاردراوەکان گەڕانەوە");break;
-        case 12:sendReport();break;
+        case 5:choose("بارکردنی پەخش",new String[]{"کەم (خێراتر)","ئاسایی","زۆر (جێگیرتر)"},bufMode,i->{bufMode=i;prefs.edit().putInt("bufMode",i).apply();stopPlaybackCompletely();playbackStopped=false;handler.removeCallbacks(ticker);handler.post(ticker);if(current!=null)playChannel(current);});break;
+        case 6:cycleZoom();break;
+        case 7:signalInfo();break;
+        case 8:systemInfo();break;
+        case 9:sendReport();break;
       }
     }).setNegativeButton("داخستن",null).show();
-  }
-  private void pinSettings(){
-    final String pin=prefs.getString("pin","");
-    if(pin.isEmpty()){askPin("PIN ی نوێ (٤ ژمارە)",s->{if(s.length()<4){toast("PIN دەبێت لانی کەم ٤ ژمارە بێت");return;}prefs.edit().putString("pin",s).apply();toast("PIN دانرا. بە ڕاگرتنی کەناڵ قفڵی بکە");});}
-    else new AlertDialog.Builder(this).setTitle("قفڵی PIN").setItems(new String[]{"گۆڕینی PIN","لابردنی PIN"},(d,w)->askPin("PIN ی ئێستا",s->{
-      if(!s.equals(pin)){toast("PIN هەڵەیە");return;}
-      if(w==1){prefs.edit().remove("pin").apply();locked.clear();unlocked.clear();saveSets();applyFilter();toast("PIN لابرا");}
-      else askPin("PIN ی نوێ",n->{if(n.length()<4){toast("PIN دەبێت لانی کەم ٤ ژمارە بێت");return;}prefs.edit().putString("pin",n).apply();toast("PIN گۆڕدرا");});
-    })).show();
   }
   private void cycleZoom(){
     fitMode=fitMode==AspectRatioFrameLayout.RESIZE_MODE_FIT?AspectRatioFrameLayout.RESIZE_MODE_ZOOM:fitMode==AspectRatioFrameLayout.RESIZE_MODE_ZOOM?AspectRatioFrameLayout.RESIZE_MODE_FILL:AspectRatioFrameLayout.RESIZE_MODE_FIT;
     playerView.setResizeMode(fitMode);toast(fitMode==AspectRatioFrameLayout.RESIZE_MODE_FIT?"Fit":fitMode==AspectRatioFrameLayout.RESIZE_MODE_ZOOM?"Zoom":"Stretch");
-  }
-  private void trackMenu(){
-    new AlertDialog.Builder(this).setTitle("دەنگ و ژێرنووس").setItems(new String[]{"🎧 هەڵبژاردنی دەنگ","💬 ژێرنووس"},(d,w)->pickTrack(w==0?C.TRACK_TYPE_AUDIO:C.TRACK_TYPE_TEXT)).show();
-  }
-  private void pickTrack(final int type){
-    if(player==null){toast("پەخش ئامادە نییە");return;}
-    final ArrayList<Tracks.Group> groups=new ArrayList<>();final ArrayList<Integer> idxs=new ArrayList<>();ArrayList<String> names=new ArrayList<>();
-    if(type==C.TRACK_TYPE_TEXT){names.add("ڕاگرتن (Off)");groups.add(null);idxs.add(0);}
-    for(Tracks.Group g:player.getCurrentTracks().getGroups()){
-      if(g.getType()!=type)continue;
-      for(int i=0;i<g.length;i++){
-        Format f=g.getTrackFormat(i);String n=f.label!=null?f.label:(f.language!=null?f.language:"Track "+(names.size()+1));
-        names.add(n+(g.isTrackSelected(i)?"  ✓":""));groups.add(g);idxs.add(i);
-      }
-    }
-    if(names.isEmpty()||(type==C.TRACK_TYPE_TEXT&&names.size()==1)){toast(type==C.TRACK_TYPE_TEXT?"ژێرنووس بەردەست نییە":"تەنها یەک دەنگ هەیە");return;}
-    new AlertDialog.Builder(this).setTitle(type==C.TRACK_TYPE_TEXT?"ژێرنووس":"دەنگ").setItems(names.toArray(new String[0]),(d,w)->{
-      if(player==null)return;
-      androidx.media3.common.TrackSelectionParameters.Builder pb=player.getTrackSelectionParameters().buildUpon();
-      Tracks.Group g=groups.get(w);
-      if(g==null)pb.setTrackTypeDisabled(type,true);
-      else pb.setTrackTypeDisabled(type,false).setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(),idxs.get(w)));
-      player.setTrackSelectionParameters(pb.build());
-    }).show();
   }
   private void signalInfo(){
     StringBuilder sb=new StringBuilder();
@@ -568,7 +551,7 @@ public class PlayerActivity extends Activity {
     sb.append("Bandwidth: ").append(String.format(Locale.US,"%.2f Mbps",DefaultBandwidthMeter.getSingletonInstance(this).getBitrateEstimate()/1e6)).append("\n");
     if(player!=null)sb.append("Buffer: ").append(String.format(Locale.US,"%.1f s",player.getTotalBufferedDuration()/1000f)).append("\n");
     int wp=wifiPct();sb.append("Wi-Fi: ").append(wp>=0?wp+"%  ("+wifiRssi()+" dBm)":"نییە / LAN / داتا").append("\n");
-    new AlertDialog.Builder(this).setTitle("Signal Information").setMessage(sb.toString()).setPositiveButton("باشە",null).show();
+    new AlertDialog.Builder(this).setTitle("زانیاری سیگناڵ").setMessage(sb.toString()).setPositiveButton("باشە",null).show();
   }
   private String versionName(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "?";}}
   private String systemText(){
@@ -576,7 +559,7 @@ public class PlayerActivity extends Activity {
     android.util.DisplayMetrics dm=getResources().getDisplayMetrics();
     return "ئامێر: "+Build.MANUFACTURER+" "+Build.MODEL+"\nAndroid: "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\nئەپ: Kurdish TV+ v"+versionName()+"\nشاشە: "+dm.widthPixels+"×"+dm.heightPixels+" ("+dm.densityDpi+"dpi)\nRAM: "+(mi.availMem/1048576)+" / "+(mi.totalMem/1048576)+" MB\nکەناڵ: "+primary.size()+" + "+secondaryList.size();
   }
-  private void systemInfo(){new AlertDialog.Builder(this).setTitle("System Info").setMessage(systemText()).setPositiveButton("باشە",null).show();}
+  private void systemInfo(){new AlertDialog.Builder(this).setTitle("زانیاری سیستەم").setMessage(systemText()).setPositiveButton("باشە",null).show();}
   private void sendReport(){
     String crash=getSharedPreferences("crash_report",0).getString("last_crash","");
     String text="Kurdish TV+ report\n"+systemText()+"\nکەناڵ: "+(current==null?"-":current.name)+"\nدۆخ: "+stateText.getText()+(crash.isEmpty()?"":"\n\nLast crash:\n"+crash);
@@ -587,10 +570,10 @@ public class PlayerActivity extends Activity {
   private int wifiRssi(){try{WifiManager wm=(WifiManager)getApplicationContext().getSystemService(Context.WIFI_SERVICE);WifiInfo wi=wm.getConnectionInfo();return wi==null?-127:wi.getRssi();}catch(Exception e){return -127;}}
   private int wifiPct(){int r=wifiRssi();if(r<=-127||r>=0)return -1;int p=(int)((r+100)*100f/55f);return Math.max(0,Math.min(100,p));}
   private void setTuning(){
-    stateTitle.setText("TUNING  "+(current==null?"":fmt2(current.num)));stateTitle.setTextColor(0xffffffff);loading.setVisibility(View.VISIBLE);stateText.setText("");stateBox.setVisibility(View.VISIBLE);
+    stateTitle.setText(WAIT);stateTitle.setTextColor(0xffffffff);loading.setVisibility(View.VISIBLE);stateText.setText("");stateBox.setVisibility(View.VISIBLE);
   }
   private void setNoSignal(String why){
-    stateTitle.setText("NO SIGNAL");stateTitle.setTextColor(0xffff6b6b);loading.setVisibility(View.GONE);stateText.setText(why);stateBox.setVisibility(View.VISIBLE);
+    stateTitle.setText(NOSIG);stateTitle.setTextColor(0xffff6b6b);loading.setVisibility(View.GONE);stateText.setText(why);stateBox.setVisibility(View.VISIBLE);
   }
   private void showBanner(String msg,int ms){
     topBanner.setText(msg);topBanner.setVisibility(View.VISIBLE);
@@ -681,7 +664,7 @@ public class PlayerActivity extends Activity {
     if(!listVisible){
       if(k==KeyEvent.KEYCODE_DPAD_UP){tune(1);return true;}
       if(k==KeyEvent.KEYCODE_DPAD_DOWN){tune(-1);return true;}
-      if(k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER||k==KeyEvent.KEYCODE_NUMPAD_ENTER||k==KeyEvent.KEYCODE_DPAD_LEFT){showList();showInfo(true);return true;}
+      if(k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER||k==KeyEvent.KEYCODE_NUMPAD_ENTER||k==KeyEvent.KEYCODE_DPAD_LEFT){showList();return true;}
       if(k==KeyEvent.KEYCODE_DPAD_RIGHT){onInfoKey();return true;}
     }else{
       if(k==KeyEvent.KEYCODE_DPAD_RIGHT&&f==listView){hideList();return true;}
@@ -699,15 +682,15 @@ public class PlayerActivity extends Activity {
   private void commitNumber(){
     int n;try{n=Integer.parseInt(numBuf);}catch(Exception e){n=-1;}numBuf="";
     if(ledHide!=null)handler.removeCallbacks(ledHide);ledHide=()->ledView.setVisibility(View.GONE);handler.postDelayed(ledHide,500);
-    for(Ch c:all)if(c.num==n&&!hidden.contains(c.key())){playChannel(c);showInfo(true);return;}
+    for(Ch c:all)if(c.num==n&&!hidden.contains(c.key())){playChannel(c);showCompact();return;}
     toast("کەناڵی ژمارە "+n+" نەدۆزرایەوە");
   }
-  private void recall(){if(prev!=null){playChannel(prev);showInfo(true);}else toast("کەناڵی پێشوو نییە");}
+  private void recall(){if(prev!=null){playChannel(prev);showCompact();}else toast("کەناڵی پێشوو نییە");}
   private void tune(int dir){
     ArrayList<Ch> vis=new ArrayList<>();for(Ch c:all)if(!hidden.contains(c.key()))vis.add(c);
     if(vis.isEmpty())return;int cur=-1;
     for(int i=0;i<vis.size();i++){Ch c=vis.get(i);if(current!=null&&c.id.equals(current.id)&&c.secondary==current.secondary){cur=i;break;}}
-    if(cur<0)cur=0;playChannel(vis.get((cur+dir+vis.size())%vis.size()));showInfo(true);
+    if(cur<0)cur=0;playChannel(vis.get((cur+dir+vis.size())%vis.size()));showCompact();
   }
   private void adjustVolume(int dir){
     AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE);if(am==null)return;
@@ -727,10 +710,6 @@ public class PlayerActivity extends Activity {
   private boolean validUrl(String u){return u!=null&&(u.startsWith("http://")||u.startsWith("https://"));}
   private void playChannel(final Ch c){
     if(c==null)return;
-    if(locked.contains(c.key())&&!unlocked.contains(c.key())){
-      final String pin=prefs.getString("pin","");
-      if(!pin.isEmpty()){askPin("🔒 PIN بنووسە",s->{if(s.equals(pin)){unlocked.add(c.key());playChannel(c);}else toast("PIN هەڵەیە");});return;}
-    }
     if(current!=null&&!(c.id.equals(current.id)&&c.secondary==current.secondary))prev=current;
     current=c;currentChannelId=c.id;channelTitle=c.name;secondarySource=c.secondary;
     prefs.edit().putString("last_id",c.id).putBoolean("last_sec",c.secondary).apply();
@@ -814,7 +793,7 @@ public class PlayerActivity extends Activity {
       playerView.setPlayer(player);
       player.addListener(new Player.Listener(){
         @Override public void onPlaybackStateChanged(int s){
-          if(s==Player.STATE_BUFFERING){loading.setVisibility(View.VISIBLE);stateBox.setVisibility(View.VISIBLE);if(!"NO SIGNAL".contentEquals(stateTitle.getText()))stateTitle.setText(player!=null&&player.getCurrentPosition()>0?"BUFFERING":"TUNING  "+(current==null?"":fmt2(current.num)));}
+          if(s==Player.STATE_BUFFERING){loading.setVisibility(View.VISIBLE);stateBox.setVisibility(View.VISIBLE);if(!NOSIG.contentEquals(stateTitle.getText()))stateTitle.setText(WAIT);}
           else if(s==Player.STATE_READY){networkRetryCount=0;runtimeRefreshAttempted=false;stateBox.setVisibility(View.GONE);}
           else if(s==Player.STATE_ENDED){stateBox.setVisibility(View.GONE);}
         }
