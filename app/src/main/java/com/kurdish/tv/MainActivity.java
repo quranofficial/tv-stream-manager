@@ -152,56 +152,8 @@ public class MainActivity extends Activity {
   }
 
   void showHome(){
-    root=new LinearLayout(this);root.setOrientation(1);root.setBackground(gradient(0xff07101d,0xff10243a,0));setContentView(root);
-    LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);top.setPadding(dp(20),dp(20),dp(20),dp(14));
-    FrameLayout logoBox=new FrameLayout(this);logoBox.setBackground(gradient(0xff0b5960,0xff102b45,16));ImageView logo=new ImageView(this);logo.setImageResource(com.kurdish.tv.R.drawable.ic_kurdish_tv_logo);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);logoBox.addView(logo,new FrameLayout.LayoutParams(-1,-1));top.addView(logoBox,new LinearLayout.LayoutParams(dp(54),dp(54)));
-    LinearLayout titleBox=new LinearLayout(this);titleBox.setOrientation(1);titleBox.setPadding(dp(10),0,0,0);
-    TextView title=label("KURDISH TV+",21,WHITE);title.setTypeface(null,Typeface.BOLD);titleBox.addView(title);titleBox.addView(label("PREMIUM LIVE TELEVISION",9,MUTED));top.addView(titleBox,new LinearLayout.LayoutParams(0,-2,1));
-    TextView settings=label("⚙",22,WHITE);settings.setGravity(Gravity.CENTER);settings.setBackground(shape(CARD,14));top.addView(settings,new LinearLayout.LayoutParams(dp(44),dp(44)));settings.setOnClickListener(v->relaySettings());
-    root.addView(top);
-    ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);LinearLayout page=new LinearLayout(this);page.setOrientation(1);page.setPadding(dp(16),dp(10),dp(16),dp(28));scroll.addView(page);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-    LinearLayout nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER);nav.setPadding(dp(10),dp(8),dp(10),dp(8));nav.setBackgroundColor(0xff100b1d);
-    TextView navHome=navItem("⌂","سەرەکی",true);TextView navChannels=navItem("▦","کەناڵەکان",false);TextView navFav=navItem("★","دڵخوازەکان",false);
-    nav.addView(navHome,new LinearLayout.LayoutParams(0,dp(54),1));nav.addView(navChannels,new LinearLayout.LayoutParams(0,dp(54),1));nav.addView(navFav,new LinearLayout.LayoutParams(0,dp(54),1));root.addView(nav,new LinearLayout.LayoutParams(-1,-2));
-    navHome.setOnClickListener(v->{onlyFav=false;genreFilter="هەمووی";showHome();});
-    navChannels.setOnClickListener(v->{onlyFav=false;jumpToChannels=true;showHome();});
-    navFav.setOnClickListener(v->{onlyFav=true;showHome();});
-    LinearLayout hero=new LinearLayout(this);hero.setOrientation(1);hero.setPadding(dp(20),dp(22),dp(20),dp(22));hero.setBackground(gradient(0xff7414c9,0xff21103d,24));
-    hero.addView(pill("●  پەخشی ڕاستەوخۆ"));
-    TextView welcome=label("هەموو جیهانی\nتەلەڤیزیۆن لە یەک شوێن",24,WHITE);welcome.setTypeface(null,Typeface.BOLD);welcome.setPadding(0,dp(12),0,dp(5));hero.addView(welcome);
-    hero.addView(label("کەناڵە دڵخوازەکانت بە کوالێتی بەرز ببینە",13,0xffe9d5ff));
-    TextView heroAction=label("▶  دەستپێکردنی بینین",13,WHITE);heroAction.setGravity(Gravity.CENTER);heroAction.setTypeface(null,Typeface.BOLD);heroAction.setPadding(dp(14),dp(10),dp(14),dp(10));heroAction.setBackground(gradient(0xffb12cff,0xff7414c9,22));LinearLayout.LayoutParams hap=new LinearLayout.LayoutParams(-2,dp(42));hap.topMargin=dp(14);hero.addView(heroAction,hap);heroAction.setOnClickListener(v->{jumpToChannels=true;scroll.post(()->scroll.smoothScrollTo(0,list.getTop()));});
-    LinearLayout stats=new LinearLayout(this);stats.setPadding(0,dp(14),0,0);stats.setGravity(Gravity.CENTER_VERTICAL);
-    TextView stat1=label("◉  "+channels.length()+" کەناڵ",12,WHITE);stat1.setPadding(dp(12),dp(9),dp(12),dp(9));stat1.setBackground(shape(0x44b12cff,22));stats.addView(stat1);
-    TextView stat2=label("  ★ دڵخوازەکانت",12,WHITE);stat2.setPadding(dp(12),dp(9),dp(12),dp(9));stat2.setBackground(shape(0x44b12cff,22));LinearLayout.LayoutParams s2=new LinearLayout.LayoutParams(-2,-2);s2.leftMargin=dp(8);stats.addView(stat2,s2);hero.addView(stats);page.addView(hero);
-    LinearLayout searchRow=new LinearLayout(this);searchRow.setGravity(Gravity.CENTER_VERTICAL);searchRow.setPadding(0,dp(16),0,dp(12));
-    search=new EditText(this);search.setSingleLine(true);search.setTextColor(WHITE);search.setTextDirection(View.TEXT_DIRECTION_RTL);search.setHintTextColor(MUTED);search.setHint("گەڕان بە ناوی کەناڵ...");search.setTextSize(14);search.setPadding(dp(14),dp(10),dp(14),dp(10));search.setBackground(strokeHome(CARD,0xff49305f,15));searchRow.addView(search,new LinearLayout.LayoutParams(0,dp(48),1));
-    TextView go=label("⌕",27,ACCENT);go.setGravity(Gravity.CENTER);searchRow.addView(go,new LinearLayout.LayoutParams(dp(48),dp(48)));page.addView(searchRow);
-    LinearLayout filters=new LinearLayout(this);filters.setOrientation(0);filters.setPadding(0,0,0,dp(12));
-    HorizontalScrollView hs=new HorizontalScrollView(this);hs.setHorizontalScrollBarEnabled(false);
-    ArrayList<String> genres=new ArrayList<>();genres.add("هەمووی");
-    if(channelSource==1){
-      TreeSet<String> unique=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-      for(int n=0;n<secondaryChannels.length();n++){JSONObject item=secondaryChannels.optJSONObject(n);if(item!=null){String cat=channelGenre(item).trim();if(!cat.isEmpty()&&!cat.equalsIgnoreCase("Live"))unique.add(cat);}}
-      genres.addAll(unique);
-    }else{Collections.addAll(genres,"News","Sports","Family","Islamic","Kids","Movies","Music","Documentary");}
-    for(String g:genres){TextView chip=label(g,12,g.equalsIgnoreCase(genreFilter)?BG:WHITE);chip.setGravity(Gravity.CENTER);chip.setPadding(dp(13),dp(9),dp(13),dp(9));chip.setBackground(shape(g.equalsIgnoreCase(genreFilter)?ACCENT:CARD,24));addRipple(chip,24);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,dp(38));cp.setMargins(0,0,dp(7),0);filters.addView(chip,cp);chip.setOnClickListener(v->{genreFilter=g;showHome();});}
-    hs.addView(filters);page.addView(hs);
-    LinearLayout sourceTabs=new LinearLayout(this);sourceTabs.setGravity(Gravity.CENTER_VERTICAL);sourceTabs.setPadding(0,0,0,dp(12));
-    TextView primaryTab=label(channelSource==0?"● سەرچاوەی سەرەکی":"سەرچاوەی سەرەکی",12,channelSource==0?WHITE:MUTED);
-    TextView secondaryTab=label((channelSource==1?"● ":"")+"سێرڤەری دووەم ("+secondaryChannels.length()+")",12,channelSource==1?WHITE:MUTED);
-    for(TextView tab:new TextView[]{primaryTab,secondaryTab}){tab.setGravity(Gravity.CENTER);tab.setPadding(dp(14),dp(10),dp(14),dp(10));tab.setBackground(shape(0xff49305f,22));}
-    sourceTabs.addView(primaryTab);LinearLayout.LayoutParams tabP=new LinearLayout.LayoutParams(-2,-2);tabP.leftMargin=dp(8);sourceTabs.addView(secondaryTab,tabP);page.addView(sourceTabs);
-    primaryTab.setOnClickListener(v->{if(channelSource!=0){channelSource=0;genreFilter="هەمووی";showHome();}});
-    secondaryTab.setOnClickListener(v->{if(channelSource!=1){channelSource=1;genreFilter="هەمووی";showHome();}});
-    LinearLayout section=new LinearLayout(this);section.setGravity(Gravity.CENTER_VERTICAL);TextView sec=label(onlyFav?"دڵخوازەکان":"کەناڵەکان",18,WHITE);sec.setTypeface(null,Typeface.BOLD);section.addView(sec,new LinearLayout.LayoutParams(0,-2,1));
-    if(channelSource==1){String[] modes={"ڕیزبەندی API","ناو A–Z","پۆل"};TextView sort=label("↕ "+modes[secondarySortMode%3],11,WHITE);sort.setPadding(dp(9),dp(7),dp(9),dp(7));sort.setBackground(shape(CARD,18));section.addView(sort);sort.setOnClickListener(v->{secondarySortMode=(secondarySortMode+1)%3;renderChannels();});}
-    TextView favBtn=label(onlyFav?"★ هەموو":"☆ دڵخوازەکان",12,ACCENT);LinearLayout.LayoutParams favP=new LinearLayout.LayoutParams(-2,-2);favP.leftMargin=dp(10);section.addView(favBtn,favP);favBtn.setOnClickListener(v->{onlyFav=!onlyFav;showHome();});page.addView(section);
-    list=new LinearLayout(this);list.setOrientation(1);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);page.addView(list,lp);
-    Runnable filter=()->renderChannels();search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){renderChannels();}public void afterTextChanged(android.text.Editable e){}});
-    renderChannels();
-    TextView footer=label("KURDISH TV+  •  PREMIUM LIVE EXPERIENCE",10,MUTED);footer.setGravity(Gravity.CENTER);footer.setPadding(0,dp(22),0,0);page.addView(footer);
-    if(jumpToChannels){scroll.post(()->scroll.smoothScrollTo(0,list.getTop()));jumpToChannels=false;}
+    startActivity(new Intent(this,PlayerActivity.class));
+    finish();
   }
   void renderChannels(){
     if(list==null)return;
