@@ -89,7 +89,8 @@ public class PlayerActivity extends Activity {
   private PlayerView playerView;
   private FrameLayout root;
   private LinearLayout listPanel, infoBar, stateBox, volBox;
-  private ListView listView;
+  private GridView listView;
+  private int cols=1;
   private RowAdapter adapter;
   private EditText search;
   private TextView catBtn, footerText, topBanner, ledView, stateTitle, stateText, numOval, upDown, nameView, liveView, langView, wifiView, clockView, dateView, extraLine, volText, kuMark;
@@ -139,7 +140,7 @@ public class PlayerActivity extends Activity {
     super.onCreate(b);
     prefs=getSharedPreferences("kurdish_tv",0);
     theme=prefs.getInt("theme",0);listStyle=prefs.getInt("lstyle",1);volStyle=prefs.getInt("volStyle",0);bufMode=prefs.getInt("bufMode",1);
-    infoWithList=prefs.getBoolean("infoBoth",false);numColors=prefs.getBoolean("numColors",false);
+    infoWithList=prefs.getBoolean("infoBoth",false);cols=Math.max(1,Math.min(3,prefs.getInt("cols",1)));numColors=prefs.getBoolean("numColors",false);
     fav=new HashSet<>(prefs.getStringSet("favorites",new HashSet<String>()));
     hidden=new HashSet<>();
     locked=new HashSet<>(prefs.getStringSet("locked",new HashSet<String>()));
@@ -242,7 +243,7 @@ public class PlayerActivity extends Activity {
   // ================= UI =================
   private void buildUi(){
     int sw=getResources().getDisplayMetrics().widthPixels;
-    panelW=Math.min(dp(360),(int)(sw*0.46f));
+    panelW=panelWidthFor(cols);
     root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);
     playerView=new PlayerView(this);playerView.setUseController(false);playerView.setShutterBackgroundColor(Color.BLACK);playerView.setKeepContentOnPlayerReset(true);playerView.setResizeMode(fitMode);
     root.addView(playerView,new FrameLayout.LayoutParams(-1,-1));
@@ -286,11 +287,15 @@ public class PlayerActivity extends Activity {
     TextView mic=tv("🎤",15,0xffffffff);mic.setGravity(Gravity.CENTER);mic.setClickable(true);mic.setOnClickListener(v->voiceSearch());srow.addView(mic,lp(34,40));
     LinearLayout.LayoutParams sp=lp(-1,42);sp.topMargin=dp(8);sp.bottomMargin=dp(8);listPanel.addView(srow,sp);
     GradientDrawable sel=new GradientDrawable();sel.setColor(0x00000000);sel.setStroke(dp(2),0xffffffff);sel.setCornerRadius(dp(14));
-    listView=new ListView(this);listView.setDivider(null);listView.setDividerHeight(dp(6));listView.setSelector(sel);listView.setDrawSelectorOnTop(true);listView.setVerticalScrollBarEnabled(false);
+    listView=new GridView(this);listView.setNumColumns(cols);listView.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);listView.setVerticalSpacing(dp(6));listView.setHorizontalSpacing(dp(6));listView.setSelector(sel);listView.setDrawSelectorOnTop(true);listView.setVerticalScrollBarEnabled(false);
     adapter=new RowAdapter();listView.setAdapter(adapter);
     listView.setOnItemClickListener((p,v,pos,id)->{if(pos<shown.size()){Ch c=shown.get(pos);if(current!=null&&c.id.equals(current.id)&&c.secondary==current.secondary)hideList();else playChannel(c);}});
     listView.setOnItemLongClickListener((p,v,pos,id)->{if(pos<shown.size())rowMenu(shown.get(pos));return true;});
     listView.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){updateFooter(pos);}public void onNothingSelected(AdapterView<?> p){}});
+    listView.setOnScrollListener(new AbsListView.OnScrollListener(){
+      public void onScrollStateChanged(AbsListView v,int st){}
+      public void onScroll(AbsListView v,int first,int visible,int total){if(listView.isInTouchMode()&&total>0)updateFooter(first);}
+    });
     listPanel.addView(listView,new LinearLayout.LayoutParams(-1,0,1));
     footerText=tv("",11,0xffffffff);footerText.setPadding(dp(4),dp(6),0,dp(2));listPanel.addView(footerText);
     LinearLayout sq=new LinearLayout(this);sq.setGravity(Gravity.CENTER_VERTICAL);sq.addView(tv("S",11,0xffffffff),lp(16,14));
@@ -370,12 +375,39 @@ public class PlayerActivity extends Activity {
   }
 
   // ---------- list adapter ----------
+  private int panelWidthFor(int c){
+    int sw=getResources().getDisplayMetrics().widthPixels;
+    if(c==2)return Math.min(dp(480),(int)(sw*0.62f));
+    if(c==3)return Math.min(dp(600),(int)(sw*0.78f));
+    return Math.min(dp(360),(int)(sw*0.46f));
+  }
+  private void applyColumns(){
+    listView.setNumColumns(cols);panelW=panelWidthFor(cols);
+    FrameLayout.LayoutParams pp=(FrameLayout.LayoutParams)listPanel.getLayoutParams();pp.width=panelW;listPanel.setLayoutParams(pp);
+    layoutInfo();adapter.notifyDataSetChanged();
+    int idx=indexInShown(current);if(idx>=0)listView.setSelection(idx);
+  }
   class RowAdapter extends BaseAdapter{
     public int getCount(){return shown.size();}
     public Object getItem(int i){return shown.get(i);}
     public long getItemId(int i){return i;}
     public View getView(int pos,View cv,ViewGroup parent){
       Ch c=shown.get(pos);int[] st=LSTYLES[listStyle];
+      if(cols>1){
+        boolean cur2=current!=null&&c.id.equals(current.id)&&c.secondary==current.secondary;
+        LinearLayout t=new LinearLayout(PlayerActivity.this);t.setOrientation(1);t.setGravity(Gravity.CENTER_HORIZONTAL);t.setPadding(dp(6),dp(5),dp(6),dp(5));
+        t.setBackground(bg(cur2?0x77ffffff:(((st[3]&0xff)<<24)|0x00ffffff),Math.max(st[1],10)));
+        t.setLayoutParams(new AbsListView.LayoutParams(-1,dp(cols==2?108:98)));
+        LinearLayout top=new LinearLayout(PlayerActivity.this);top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView n2=tv(String.valueOf(c.num),10,0xccffffff);top.addView(n2,new LinearLayout.LayoutParams(0,-2,1));
+        if(fav.contains(c.key()))top.addView(tv("★",11,accent()));
+        t.addView(top,new LinearLayout.LayoutParams(-1,-2));
+        ImageView iv2=new ImageView(PlayerActivity.this);iv2.setScaleType(ImageView.ScaleType.CENTER_CROP);iv2.setBackground(bg(0x33ffffff,10));iv2.setClipToOutline(true);
+        int ls=cols==2?46:40;LinearLayout.LayoutParams ilp=lp(ls,ls);ilp.topMargin=dp(2);t.addView(iv2,ilp);loadLogo(c.logo,iv2);
+        TextView nm=tv(c.name,cols==2?12:11,0xffffffff);nm.setGravity(Gravity.CENTER);nm.setMaxLines(2);nm.setEllipsize(android.text.TextUtils.TruncateAt.END);if(cur2)nm.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams nlp=new LinearLayout.LayoutParams(-1,-2);nlp.topMargin=dp(4);t.addView(nm,nlp);
+        return t;
+      }
       LinearLayout row=new LinearLayout(PlayerActivity.this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(12),0,dp(10),0);
       boolean cur=current!=null&&c.id.equals(current.id)&&c.secondary==current.secondary;
       row.setBackground(bg(cur?0x77ffffff:(((st[3]&0xff)<<24)|0x00ffffff),st[1]));
@@ -520,20 +552,21 @@ public class PlayerActivity extends Activity {
     new AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(items,checked,(d,w)->{d.dismiss();cb.run(w);}).setNegativeButton("داخستن",null).show();
   }
   private void openSettings(){
-    String[] items={"🎨 ڕەنگی ڕووکار","☰ ستایلی لیستی کەناڵ","▭ Info Bar لەگەڵ لیست: "+(infoWithList?"بەڵێ":"نەخێر"),"🔊 شێوەی دەنگ (Volume)","①–④ ژمارەکان وەک دوگمە ڕەنگییەکان: "+(numColors?"چالاک":"ناچالاک"),
+    String[] items={"🎨 ڕەنگی ڕووکار","☰ ستایلی لیستی کەناڵ","▦ ڕیزبوونی کەناڵەکان: "+cols+" ستوون","▭ Info Bar لەگەڵ لیست: "+(infoWithList?"بەڵێ":"نەخێر"),"🔊 شێوەی دەنگ (Volume)","①–④ ژمارەکان وەک دوگمە ڕەنگییەکان: "+(numColors?"چالاک":"ناچالاک"),
       "⏱ بارکردنی پەخش","🔍 قەبارەی وێنە","📡 زانیاری سیگناڵ","ℹ زانیاری سیستەم","⚑ ڕاپۆرتی کێشە"};
     new AlertDialog.Builder(this).setTitle("ڕێکخستنەکان").setItems(items,(d,w)->{
       switch(w){
         case 0:choose("ڕەنگی ڕووکار",THEME_NAMES,theme,i->{theme=i;prefs.edit().putInt("theme",i).apply();applyTheme();});break;
         case 1:choose("ستایلی لیست",LSTYLE_NAMES,listStyle,i->{listStyle=i;prefs.edit().putInt("lstyle",i).apply();adapter.notifyDataSetChanged();});break;
-        case 2:infoWithList=!infoWithList;prefs.edit().putBoolean("infoBoth",infoWithList).apply();if(listVisible)showList();toast(infoWithList?"Info Bar لەگەڵ لیست":"Info Bar بە جیا");break;
-        case 3:choose("شێوەی دەنگ",new String[]{"هێڵ","ژمارەی گەورە"},volStyle,i->{volStyle=i;prefs.edit().putInt("volStyle",i).apply();showVolume();});break;
-        case 4:numColors=!numColors;prefs.edit().putBoolean("numColors",numColors).apply();toast(numColors?"١ سوور، ٢ سەوز، ٣ زەرد، ٤ شین":"ژمارەکان بۆ گۆڕینی کەناڵن");break;
-        case 5:choose("بارکردنی پەخش",new String[]{"کەم (خێراتر)","ئاسایی","زۆر (جێگیرتر)"},bufMode,i->{bufMode=i;prefs.edit().putInt("bufMode",i).apply();stopPlaybackCompletely();playbackStopped=false;handler.removeCallbacks(ticker);handler.post(ticker);if(current!=null)playChannel(current);});break;
-        case 6:cycleZoom();break;
-        case 7:signalInfo();break;
-        case 8:systemInfo();break;
-        case 9:sendReport();break;
+        case 2:choose("ڕیزبوونی کەناڵەکان",new String[]{"١ ستوون (لیست)","٢ ستوون","٣ ستوون (وەک KurdMax)"},cols-1,i->{cols=i+1;prefs.edit().putInt("cols",cols).apply();applyColumns();showList();});break;
+        case 3:infoWithList=!infoWithList;prefs.edit().putBoolean("infoBoth",infoWithList).apply();if(listVisible)showList();toast(infoWithList?"Info Bar لەگەڵ لیست":"Info Bar بە جیا");break;
+        case 4:choose("شێوەی دەنگ",new String[]{"هێڵ","ژمارەی گەورە"},volStyle,i->{volStyle=i;prefs.edit().putInt("volStyle",i).apply();showVolume();});break;
+        case 5:numColors=!numColors;prefs.edit().putBoolean("numColors",numColors).apply();toast(numColors?"١ سوور، ٢ سەوز، ٣ زەرد، ٤ شین":"ژمارەکان بۆ گۆڕینی کەناڵن");break;
+        case 6:choose("بارکردنی پەخش",new String[]{"کەم (خێراتر)","ئاسایی","زۆر (جێگیرتر)"},bufMode,i->{bufMode=i;prefs.edit().putInt("bufMode",i).apply();stopPlaybackCompletely();playbackStopped=false;handler.removeCallbacks(ticker);handler.post(ticker);if(current!=null)playChannel(current);});break;
+        case 7:cycleZoom();break;
+        case 8:signalInfo();break;
+        case 9:systemInfo();break;
+        case 10:sendReport();break;
       }
     }).setNegativeButton("داخستن",null).show();
   }
@@ -667,7 +700,7 @@ public class PlayerActivity extends Activity {
       if(k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER||k==KeyEvent.KEYCODE_NUMPAD_ENTER||k==KeyEvent.KEYCODE_DPAD_LEFT){showList();return true;}
       if(k==KeyEvent.KEYCODE_DPAD_RIGHT){onInfoKey();return true;}
     }else{
-      if(k==KeyEvent.KEYCODE_DPAD_RIGHT&&f==listView){hideList();return true;}
+      if(k==KeyEvent.KEYCODE_DPAD_RIGHT&&f==listView&&cols==1){hideList();return true;}
     }
     return super.dispatchKeyEvent(e);
   }

@@ -149,7 +149,7 @@ public class MainActivity extends Activity {
     page.addView(card,new LinearLayout.LayoutParams(-1,-2));setContentView(page);
     submit.setOnClickListener(v->{String value=code.getText().toString().trim().replace("-","").replace(" ","").toUpperCase(Locale.ROOT);
       if(value.length()!=12){error.setText("کۆدەکە دەبێت ١٢ پیت/ژمارە بێت.");error.setVisibility(View.VISIBLE);return;}
-      submit.setEnabled(false);submit.setText("چاوەڕێ بکە...");
+      submit.setEnabled(false);submit.setText("چاوەڕوان بە...");
       new Thread(()->{try{JSONObject result=accessRequest("redeem",value,null);String token=result.getString("session_token");
         prefs.edit().putString("tv_session_token",token).apply();accessToken=token;
         runOnUiThread(()->{if(!isFinishing())showHome();});
