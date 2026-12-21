@@ -38,6 +38,8 @@ async def manifest(session,url):
     try:
         async with session.get(url,timeout=aiohttp.ClientTimeout(total=12)) as r:
             body=await r.content.read(4096)
+            if r.status in (401, 403, 408, 425, 429) or r.status >= 500:
+                return None, f"HTTP {r.status} (access/rate-limit/server uncertainty)"
             return r.status==200 and b"#EXTM3U" in body, f"HTTP {r.status}"
     except Exception as e:
         return None,type(e).__name__
@@ -103,7 +105,10 @@ async def ffmpeg(urls):
     try:
         p=await asyncio.create_subprocess_exec(*cmd,stdout=asyncio.subprocess.DEVNULL,stderr=asyncio.subprocess.PIPE)
         _,err=await asyncio.wait_for(p.communicate(),timeout=35)
-        return p.returncode==0,err.decode("utf-8","replace")[-450:]
+        detail=err.decode("utf-8","replace")[-450:]
+        if p.returncode != 0 and ("403 Forbidden" in detail or "429 Too Many Requests" in detail):
+            return None,detail
+        return p.returncode==0,detail
     except Exception as e:
         return None,type(e).__name__
 
@@ -123,6 +128,7 @@ def split_track_urls(muxed_url):
 async def test_separate_urls(ch,video,audios):
     async with aiohttp.ClientSession(headers={"User-Agent":"Mozilla/5.0 TVStreamManager-Audit/2.0"}) as session:
         vok,vd=await manifest(session,video)
+        if vok is None: return None,"v1 probe uncertain: "+str(vd)
         if not vok: return False,"v1 unavailable: "+str(vd)
         for audio in audios:
             aok,ad=await manifest(session,audio)
