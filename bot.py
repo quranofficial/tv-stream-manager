@@ -1060,7 +1060,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
         await query.message.reply_text(
-            f"⏳ سەرچاوەی {channel['name']} دەپشکنرێت؛ تەنها v1a1 دەپشکنرێت...",
+            f"⏳ سەرچاوەی {channel['name']} و لینکی کاتالۆگ دەپشکنرێن...",
             disable_web_page_preview=True,
         )
         source = await resolve_source(channel)
