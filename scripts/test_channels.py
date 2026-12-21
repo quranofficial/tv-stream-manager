@@ -147,6 +147,8 @@ async def test_exact(ch,src):
     url=src["url"]
     async with aiohttp.ClientSession(headers={"User-Agent":"Mozilla/5.0 TVStreamManager-Audit/2.0"}) as session:
         ok,detail=await manifest(session,url)
+    if ok is None:
+        return None,"manifest probe uncertain: "+str(detail)
     if ok:
         passed,why=await ffmpeg([url])
         if passed: return True,"complete v1a1 FFmpeg passed"
