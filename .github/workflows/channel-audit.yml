@@ -40,6 +40,8 @@ jobs:
           pip install aiohttp==3.11.11
 
       - name: Test all 225 channel sources
+        env:
+          STACKGRID_API_TOKEN: ${{ secrets.STACKGRID_API_TOKEN }}
         run: python -u scripts/test_channels.py
 
       - name: Send only failed channel names to Telegram
