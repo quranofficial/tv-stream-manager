@@ -418,7 +418,7 @@ async def _play_url_candidates(session, channel):
                 if payload is not None:
                     collect(payload)
                 # Some catalog versions wrap a URL in an unlabelled string.
-                for candidate in re.findall(r"https?://[^\s"'<>]+", text):
+                for candidate in re.findall(r'https?://[^\s"<>]+', text):
                     if ".m3u8" in candidate.lower():
                         candidates.append(candidate.rstrip("),]}"))
             clean = []
