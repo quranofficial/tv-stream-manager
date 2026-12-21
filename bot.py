@@ -418,7 +418,7 @@ async def _play_url_candidates(session, channel):
                 if payload is not None:
                     collect(payload)
                 # Some catalog versions wrap a URL in an unlabelled string.
-                for candidate in re.findall(r'https?://[^\\s"\\'<>]+', text):
+                for candidate in re.findall(r"https?://[^\s"'<>]+", text):
                     if ".m3u8" in candidate.lower():
                         candidates.append(candidate.rstrip("),]}"))
             clean = []
@@ -491,6 +491,14 @@ async def resolve_source(channel):
                         SLUG_CACHE[cid] = separate
                         return separate
             log.warning("Explicit source failed channel=%s; trying catalog play_url and same-channel candidates", cid)
+
+        # Resolve the catalog's current signed URL before falling back to guessed slugs.
+        for catalog_url in await _play_url_candidates(session, channel):
+            catalog_source = await _test_catalog_source(session, channel, catalog_url)
+            if catalog_source:
+                SLUG_CACHE[cid] = catalog_source
+                return catalog_source
+
 
         # The channel catalog is the authoritative source of signed/current
         # playback URLs. Use it before guessing CDN slugs from display names.
