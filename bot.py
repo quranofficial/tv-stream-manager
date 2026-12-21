@@ -367,6 +367,89 @@ async def _test_separate_source(session, video_url, audio_urls, cid, name, slug)
     return None
 
 
+async def _play_url_candidates(session, channel):
+    """
+    Ask the channel catalog for its current playable URL. The catalog endpoint
+    may redirect to HLS or return a JSON document containing a signed URL.
+    No credentials are assumed; an optional token can be supplied by the
+    operator without changing the existing deployment configuration.
+    """
+    endpoint = str(channel.get("play_url") or "").strip()
+    if not endpoint.startswith(("http://", "https://")):
+        return []
+    headers = {"Accept": "application/json, application/vnd.apple.mpegurl, */*"}
+    token = os.getenv("STACKGRID_API_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    try:
+        timeout = aiohttp.ClientTimeout(total=18, connect=8)
+        async with session.get(endpoint, headers=headers, timeout=timeout,
+                               allow_redirects=True) as response:
+            body = await response.content.read(256 * 1024)
+            if response.status != 200:
+                log.info("Catalog play_url unavailable: channel=%s status=%s",
+                         channel.get("id"), response.status)
+                return []
+            text = body.decode("utf-8", errors="replace").strip()
+            candidates = []
+            if text.startswith("#EXTM3U") or "mpegurl" in response.headers.get("Content-Type", "").lower():
+                candidates.append(str(response.url))
+            else:
+                try:
+                    payload = json.loads(text)
+                except (ValueError, TypeError):
+                    payload = None
+
+                url_keys = {"url", "uri", "src", "file", "play_url",
+                            "stream_url", "hls_url", "manifest_url",
+                            "playback_url", "source_url"}
+                def collect(value, parent_key=""):
+                    if isinstance(value, dict):
+                        for key, child in value.items():
+                            collect(child, str(key).lower())
+                    elif isinstance(value, list):
+                        for child in value:
+                            collect(child, parent_key)
+                    elif isinstance(value, str):
+                        candidate = value.strip()
+                        if parent_key in url_keys and candidate:
+                            candidates.append(urllib.parse.urljoin(str(response.url), candidate))
+
+                if payload is not None:
+                    collect(payload)
+                # Some catalog versions wrap a URL in an unlabelled string.
+                for candidate in re.findall(r'https?://[^\s"<>]+', text):
+                    if ".m3u8" in candidate.lower():
+                        candidates.append(candidate.rstrip("),]}"))
+            clean = []
+            for candidate in candidates:
+                candidate = candidate.strip()
+                if candidate.startswith(("http://", "https://")) and candidate != endpoint and candidate not in clean:
+                    clean.append(candidate)
+            return clean
+    except (aiohttp.ClientError, asyncio.TimeoutError, UnicodeError) as exc:
+        log.info("Catalog play_url request failed for channel %s: %s",
+                 channel.get("id"), type(exc).__name__)
+        return []
+
+
+async def _test_catalog_source(session, channel, url):
+    cid = str(channel["id"])
+    name = channel["name"]
+    ok, status = await _manifest_ok(session, url)
+    log.info("Catalog source probe channel=%s status=%s", cid, status)
+    if ok and await _ffmpeg_smoke_test(url, None, cid, name, "catalog", True):
+        return {"mode": "muxed", "url": url, "slug": "catalog"}
+    split = _split_track_urls(url)
+    if split:
+        separate = await _test_separate_source(
+            session, split[0], split[1], cid, name, "catalog"
+        )
+        if separate:
+            return separate
+    return None
+
+
 async def resolve_source(channel):
     cid = str(channel["id"])
     if cid in SLUG_CACHE:
@@ -407,7 +490,15 @@ async def resolve_source(channel):
                     if separate:
                         SLUG_CACHE[cid] = separate
                         return separate
-            log.warning("Explicit source failed channel=%s; trying same-channel candidates", cid)
+            log.warning("Explicit source failed channel=%s; trying catalog play_url and same-channel candidates", cid)
+
+        # The channel catalog is the authoritative source of signed/current
+        # playback URLs. Use it before guessing CDN slugs from display names.
+        for catalog_url in await _play_url_candidates(session, channel):
+            catalog_source = await _test_catalog_source(session, channel, catalog_url)
+            if catalog_source:
+                SLUG_CACHE[cid] = catalog_source
+                return catalog_source
 
         for slug in source_candidates(channel):
             muxed_url = f"{BASE.rstrip('/')}/{slug}/tracks-v1a1/mono.ts.m3u8"
@@ -849,7 +940,7 @@ async def channel_stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
         async with semaphore:
             try:
                 source = await asyncio.wait_for(resolve_source(channel), timeout=50)
-                return ("working", channel)
+                return ("working" if source else "failed", channel)
             except asyncio.TimeoutError:
                 return ("unknown", channel)
             except Exception:
@@ -969,7 +1060,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
         await query.message.reply_text(
-            f"⏳ سەرچاوەی {channel['name']} دەپشکنرێت؛ تەنها v1a1 دەپشکنرێت...",
+            f"⏳ سەرچاوەی {channel['name']} و لینکی کاتالۆگ دەپشکنرێن...",
             disable_web_page_preview=True,
         )
         source = await resolve_source(channel)

@@ -40,6 +40,8 @@ jobs:
           pip install aiohttp==3.11.11
 
       - name: Test all 225 channel sources
+        env:
+          STACKGRID_API_TOKEN: ${{ secrets.STACKGRID_API_TOKEN }}
         run: python -u scripts/test_channels.py
 
       - name: Send only failed channel names to Telegram
@@ -49,24 +51,42 @@ jobs:
           AUDIT_CHAT_ID: ${{ vars.AUDIT_CHAT_ID }}
         run: |
           python - <<'PY'
-          import json, os, urllib.request, urllib.parse
+          import json, os, urllib.request, urllib.error
           report = json.load(open("channel-test-report.json", encoding="utf-8"))
           failed = [x for x in report if x.get("status") == "NOT_WORKING"]
           if not failed:
-              print("No NOT_WORKING channels; Telegram message not sent.")
+              print("No confirmed NOT_WORKING channels; Telegram message not sent.")
               raise SystemExit(0)
           token = os.environ.get("BOT_TOKEN", "")
           chat_id = os.environ.get("AUDIT_CHAT_ID", "")
           if not token or not chat_id:
-              print("Telegram notification skipped: configure BOT_TOKEN secret and AUDIT_CHAT_ID repository variable.")
+              print("Telegram notification skipped: BOT_TOKEN secret or AUDIT_CHAT_ID variable is missing.")
               raise SystemExit(0)
-          lines = ["⚠️ کەناڵە کارنەکەرەکان (" + str(len(failed)) + "):"]
+          lines = ["⚠️ کەناڵە پشتڕاستکراوە کارنەکەرەکان (" + str(len(failed)) + "):"]
           lines += [f"• {x['name']} (ID: {x['id']})" for x in failed]
-          text = "\n".join(lines)
-          data = urllib.parse.urlencode({"chat_id": chat_id, "text": text}).encode()
-          req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=data)
-          with urllib.request.urlopen(req, timeout=20) as response:
-              print("Telegram notification sent:", response.status)
+          # Telegram limits text messages to 4096 characters; keep a safe margin.
+          chunks, current = [], ""
+          for line in lines:
+              if current and len(current) + len(line) + 1 > 3500:
+                  chunks.append(current)
+                  current = ""
+              current = (current + "\n" + line) if current else line
+          if current:
+              chunks.append(current)
+          for index, message in enumerate(chunks, 1):
+              payload = json.dumps({"chat_id": chat_id, "text": message}).encode("utf-8")
+              req = urllib.request.Request(
+                  f"https://api.telegram.org/bot{token}/sendMessage",
+                  data=payload, headers={"Content-Type": "application/json"}
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as response:
+                      print(f"Telegram notification {index}/{len(chunks)} sent:", response.status)
+              except urllib.error.HTTPError as error:
+                  print(f"Telegram notification {index}/{len(chunks)} rejected:", error.code,
+                        error.read().decode("utf-8", "replace")[:1000])
+                  # A notification failure must not hide the channel audit report.
+                  break
           PY
 
       - name: Upload full channel report

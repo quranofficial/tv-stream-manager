@@ -2,6 +2,7 @@ import ast
 import asyncio
 import csv
 import json
+import os
 import re
 from pathlib import Path
 import aiohttp
@@ -37,9 +38,60 @@ async def manifest(session,url):
     try:
         async with session.get(url,timeout=aiohttp.ClientTimeout(total=12)) as r:
             body=await r.content.read(4096)
+            if r.status in (401, 403, 408, 425, 429) or r.status >= 500:
+                return None, f"HTTP {r.status} (access/rate-limit/server uncertainty)"
             return r.status==200 and b"#EXTM3U" in body, f"HTTP {r.status}"
     except Exception as e:
         return None,type(e).__name__
+
+async def catalog_candidates(ch):
+    """Resolve the channel catalog's current signed HLS URL when available."""
+    endpoint = str(ch.get("play_url") or "").strip()
+    if not endpoint.startswith(("http://", "https://")):
+        return []
+    headers = {"User-Agent": "Mozilla/5.0 TVStreamManager-Audit/2.1",
+               "Accept": "application/json, application/vnd.apple.mpegurl, */*"}
+    token = os.getenv("STACKGRID_API_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    try:
+        async with aiohttp.ClientSession(headers=headers) as session:
+            async with session.get(endpoint, timeout=aiohttp.ClientTimeout(total=18),
+                                   allow_redirects=True) as response:
+                body = await response.content.read(256 * 1024)
+                if response.status != 200:
+                    return []
+                text = body.decode("utf-8", "replace").strip()
+                urls = []
+                if text.startswith("#EXTM3U") or "mpegurl" in response.headers.get("Content-Type", "").lower():
+                    urls.append(str(response.url))
+                else:
+                    try:
+                        payload = json.loads(text)
+                    except (ValueError, TypeError):
+                        payload = None
+                    keys = {"url", "uri", "src", "file", "play_url", "stream_url",
+                            "hls_url", "manifest_url", "playback_url", "source_url"}
+                    def collect(value, parent=""):
+                        if isinstance(value, dict):
+                            for key, child in value.items():
+                                collect(child, str(key).lower())
+                        elif isinstance(value, list):
+                            for child in value:
+                                collect(child, parent)
+                        elif isinstance(value, str) and parent in keys:
+                            urls.append(urllib.parse.urljoin(str(response.url), value.strip()))
+                    if payload is not None:
+                        collect(payload)
+                    urls.extend(re.findall(r'https?://[^\s"<>]+', text))
+                return list(dict.fromkeys(
+                    u.strip().rstrip("),]}") for u in urls
+                    if u.strip().startswith(("http://", "https://"))
+                    and ".m3u8" in u.lower()
+                ))
+    except (aiohttp.ClientError, asyncio.TimeoutError, UnicodeError):
+        return []
+
 
 async def ffmpeg(urls):
     cmd=["ffmpeg","-hide_banner","-loglevel","error","-rw_timeout","15000000",
@@ -53,7 +105,10 @@ async def ffmpeg(urls):
     try:
         p=await asyncio.create_subprocess_exec(*cmd,stdout=asyncio.subprocess.DEVNULL,stderr=asyncio.subprocess.PIPE)
         _,err=await asyncio.wait_for(p.communicate(),timeout=35)
-        return p.returncode==0,err.decode("utf-8","replace")[-450:]
+        detail=err.decode("utf-8","replace")[-450:]
+        if p.returncode != 0 and ("403 Forbidden" in detail or "429 Too Many Requests" in detail):
+            return None,detail
+        return p.returncode==0,detail
     except Exception as e:
         return None,type(e).__name__
 
@@ -73,13 +128,20 @@ def split_track_urls(muxed_url):
 async def test_separate_urls(ch,video,audios):
     async with aiohttp.ClientSession(headers={"User-Agent":"Mozilla/5.0 TVStreamManager-Audit/2.0"}) as session:
         vok,vd=await manifest(session,video)
+        if vok is None: return None,"v1 probe uncertain: "+str(vd)
         if not vok: return False,"v1 unavailable: "+str(vd)
+        uncertain_audio = False
         for audio in audios:
             aok,ad=await manifest(session,audio)
+            if aok is None:
+                uncertain_audio = True
+                continue
             if not aok: continue
             passed,why=await ffmpeg([video,audio])
             if passed: return True,"same-channel v1+a1 FFmpeg passed"
             if passed is None: return None,why
+        if uncertain_audio:
+            return None,"audio-track probe uncertain (access/rate-limit/server response)"
         return False,"v1 exists but no matching a1 passed FFmpeg"
 
 async def test_exact(ch,src):
@@ -91,6 +153,8 @@ async def test_exact(ch,src):
     url=src["url"]
     async with aiohttp.ClientSession(headers={"User-Agent":"Mozilla/5.0 TVStreamManager-Audit/2.0"}) as session:
         ok,detail=await manifest(session,url)
+    if ok is None:
+        return None,"manifest probe uncertain: "+str(detail)
     if ok:
         passed,why=await ffmpeg([url])
         if passed: return True,"complete v1a1 FFmpeg passed"
@@ -105,12 +169,22 @@ async def test_exact(ch,src):
 async def test_one(ch):
     cid=str(ch["id"]); name=ch["name"]
     async with SEM:
+        notes=[]; unknown=False
         if cid in EXPLICIT:
             ok,detail=await test_exact(ch,EXPLICIT[cid])
-            if ok: return {"id":cid,"name":name,"status":"WORKING","url":EXPLICIT[cid].get("url",EXPLICIT[cid].get("video","")),"details":detail}
-            return {"id":cid,"name":name,"status":"UNKNOWN" if ok is None else "NOT_WORKING",
-                    "url":"","details":"Exact bot.py source: "+detail}
-        notes=[]; unknown=False
+            if ok:
+                return {"id":cid,"name":name,"status":"WORKING","url":EXPLICIT[cid].get("url",EXPLICIT[cid].get("video","")),"details":detail}
+            if ok is None: unknown=True
+            notes.append("Exact bot.py source: "+detail)
+
+        # Match the bot resolver: try the current catalog URL before guessed slugs.
+        for catalog_url in await catalog_candidates(ch):
+            passed,why=await test_exact(ch,{"mode":"muxed","url":catalog_url})
+            if passed:
+                return {"id":cid,"name":name,"status":"WORKING","url":catalog_url,"details":"catalog play_url FFmpeg passed"}
+            if passed is None: unknown=True
+            notes.append("catalog play_url: "+str(why))
+
         for slug in candidate_slugs(ch):
             muxed=f"{BASE}/{slug}/tracks-v1a1/mono.ts.m3u8"
             async with aiohttp.ClientSession(headers={"User-Agent":"Mozilla/5.0 TVStreamManager-Audit/2.0"}) as session:

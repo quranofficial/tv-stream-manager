@@ -162,6 +162,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           TV_ADMIN_IDS: ${{ secrets.TV_ADMIN_IDS }}
+          STACKGRID_API_TOKEN: ${{ secrets.STACKGRID_API_TOKEN }}
         run: |
           set -uo pipefail
           mkdir -p logs
