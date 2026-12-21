@@ -23,7 +23,7 @@ The relay URL can remain identical across bot restarts when it uses a **Cloudfla
 With all three secrets configured, Telegram and the Android app use the same stable URL pattern:
 `https://tv.example.com/stream/CHANNEL_ID.ts?key=YOUR_STABLE_KEY`
 
-The workflow publishes the current relay endpoint to `runtime.json`, which the Android app reads automatically. The key is also written there for app compatibility; therefore this repository must remain private if you do not want the key publicly readable. If the repository is public, treat the key as public and do not rely on it for access control.
+The workflow publishes the current relay endpoint to `runtime.json`, which the Android app reads automatically. The key is also written there for app compatibility. Because the Android app currently reads this file from the public GitHub raw URL, treat the key as publicly visible and do not rely on it as a security boundary. Making the repository private without changing the app's config-fetch authentication would break automatic config loading.
 
 ### Important hosting limitation
 
