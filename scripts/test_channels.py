@@ -130,12 +130,18 @@ async def test_separate_urls(ch,video,audios):
         vok,vd=await manifest(session,video)
         if vok is None: return None,"v1 probe uncertain: "+str(vd)
         if not vok: return False,"v1 unavailable: "+str(vd)
+        uncertain_audio = False
         for audio in audios:
             aok,ad=await manifest(session,audio)
+            if aok is None:
+                uncertain_audio = True
+                continue
             if not aok: continue
             passed,why=await ffmpeg([video,audio])
             if passed: return True,"same-channel v1+a1 FFmpeg passed"
             if passed is None: return None,why
+        if uncertain_audio:
+            return None,"audio-track probe uncertain (access/rate-limit/server response)"
         return False,"v1 exists but no matching a1 passed FFmpeg"
 
 async def test_exact(ch,src):
