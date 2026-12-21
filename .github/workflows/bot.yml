@@ -47,11 +47,16 @@ jobs:
         env:
           TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
           FIXED_STREAM_URL: ${{ secrets.STREAM_PUBLIC_BASE }}
+          STABLE_STREAM_ACCESS_KEY: ${{ secrets.STREAM_ACCESS_KEY }}
         run: |
           set -euo pipefail
 
           if [ -n "${TUNNEL_TOKEN:-}" ] && [ -n "${FIXED_STREAM_URL:-}" ]; then
-            echo "[tunnel] Starting configured named Cloudflare Tunnel"
+            if [ -z "${STABLE_STREAM_ACCESS_KEY:-}" ]; then
+              echo "::error::STREAM_ACCESS_KEY secret is required with a Named Tunnel so stream URLs remain stable."
+              exit 1
+            fi
+            echo "[tunnel] Starting configured named Cloudflare Tunnel with stable URL and access key"
             STREAM_URL="$FIXED_STREAM_URL"
             cloudflared tunnel --no-autoupdate run --token "$TUNNEL_TOKEN" \
               > /tmp/cloudflared.log 2>&1 &
@@ -113,7 +118,12 @@ jobs:
           fi
 
           echo "STREAM_PUBLIC_BASE=$STREAM_URL" >> "$GITHUB_ENV"
-          KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(24))')
+          if [ -n "${STABLE_STREAM_ACCESS_KEY:-}" ]; then
+            KEY="$STABLE_STREAM_ACCESS_KEY"
+          else
+            KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(24))')
+            echo "::warning::Using an ephemeral access key because a Named Tunnel is not configured. Links will change on the next run."
+          fi
           echo "STREAM_ACCESS_KEY=$KEY" >> "$GITHUB_ENV"
           echo "Public stream tunnel is ready."
 
