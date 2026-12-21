@@ -23,6 +23,10 @@ The sports catalogue contains channel IDs, names and API play-url endpoints. The
 If a channel key is wrong or either source track is unavailable, VLC will not receive a valid combined stream. Do not attempt to bypass provider authentication or access controls. Use only streams your subscription permits, and never commit provider session tokens or private credentials.
 
 
+## Catalog API authentication
+
+The channel list includes `play_url` endpoints. If you have an authorized Stackgrid API token from the provider, add it as the repository Actions secret `STACKGRID_API_TOKEN` and expose the same environment variable to the bot runtime. The bot and audit use it as a Bearer token when requesting current playback URLs. This project does not bypass provider authentication; without a valid token or independently verified stream keys, some channels may remain unavailable.
+
 ## SportVip branding
 The Telegram bot replies use the SportVip name. To change the actual Telegram display name shown in the chat header, use BotFather `/setname`; the bot username is changed separately with `/setusername`.
 
