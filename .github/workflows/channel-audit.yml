@@ -68,7 +68,7 @@ jobs:
               if current and len(current) + len(line) + 1 > 3500:
                   chunks.append(current)
                   current = ""
-              current = (current + "\\n" + line) if current else line
+              current = (current + "\n" + line) if current else line
           if current:
               chunks.append(current)
           for index, message in enumerate(chunks, 1):
